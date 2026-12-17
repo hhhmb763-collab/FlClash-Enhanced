@@ -33,7 +33,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.follow.clash"
+        applicationId = "io.github.hhhmb763collab.flclashenhanced"
         minSdk = flutter.minSdkVersion
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = flutter.versionCode
@@ -54,6 +54,10 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+        }
+        resources {
+            // libxposed module metadata must survive packaging verbatim.
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
 
@@ -106,6 +110,8 @@ dependencies {
     implementation(libs.smali.dexlib2) {
         exclude(group = "com.google.guava", module = "guava")
     }
+    // LSPosed module API (provided by the framework at runtime).
+    compileOnly("io.github.libxposed:api:102.0.0")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

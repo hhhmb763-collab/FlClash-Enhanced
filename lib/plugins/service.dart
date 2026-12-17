@@ -6,6 +6,7 @@ import 'package:fl_clash/core/api/channels/ffi_channel.dart';
 import 'package:fl_clash/core/api/frame_channel.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/root_vpn_route.dart' show RootRouteResult;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -281,6 +282,43 @@ class Service {
   }
 
   Future<void> clearUsage() => methodChannel.invokeMethod<void>('clearUsage');
+
+  // FlClash Enhanced root features (see root_vpn_route.dart).
+  Future<RootRouteResult> rootCheck() async {
+    final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'rootCheck',
+    );
+    return RootRouteResult.fromMap(res);
+  }
+
+  Future<RootRouteResult> rootVpnRouteStart() async {
+    final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'rootVpnRouteStart',
+    );
+    return RootRouteResult.fromMap(res);
+  }
+
+  Future<RootRouteResult> rootVpnRouteStop() async {
+    final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'rootVpnRouteStop',
+    );
+    return RootRouteResult.fromMap(res);
+  }
+
+  Future<RootRouteResult> rootVpnRouteCleanupStale() async {
+    final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'rootVpnRouteCleanupStale',
+    );
+    return RootRouteResult.fromMap(res);
+  }
+
+  Future<RootRouteResult> rootAutoLaunchSet(bool enabled) async {
+    final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'rootAutoLaunchSet',
+      {'enabled': enabled},
+    );
+    return RootRouteResult.fromMap(res);
+  }
 
   bool get hasListeners {
     return _listeners.isNotEmpty;

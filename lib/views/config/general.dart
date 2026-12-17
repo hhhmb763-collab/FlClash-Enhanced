@@ -6,6 +6,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/views/config/on_demand.dart';
+import 'package:fl_clash/views/enhanced_tools.dart';
 import 'package:fl_clash/views/config/override.dart';
 import 'package:fl_clash/views/config/user_agents.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -270,8 +271,15 @@ class GeneralView extends ConsumerWidget {
         _appSettingToggle(
           title: (l) => l.autoLaunch,
           select: (state) => state.autoLaunch,
-          update: (state, value) => state.copyWith(autoLaunch: value),
+          update: (state, value) {
+            if (value && system.isAndroid) {
+              // Mutually exclusive with Root boot autostart.
+              disableRootAutoLaunch();
+            }
+            return state.copyWith(autoLaunch: value);
+          },
         ),
+      if (system.isAndroid) const RootAutoLaunchItem(),
       if (system.isDesktop)
         _appSettingToggle(
           title: (l) => l.silentLaunch,

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xposed_module_description">FlClash Enhanced：作用域 App 检测不到 VPN 开启（隐藏 VPN）</string>
+</resources>

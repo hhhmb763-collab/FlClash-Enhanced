@@ -170,6 +170,9 @@ class SetupAction extends _$SetupAction
     });
     if (accepted case (final task, final resume)) {
       await _initialize(task, resume: resume);
+      if (resume != null) {
+        await _rootRouteAfterStart(external: true);
+      }
     }
   }
 
@@ -217,17 +220,68 @@ class SetupAction extends _$SetupAction
     return true;
   });
 
-  Future<bool> setRunning(bool running, {bool initialize = false}) {
+  Future<bool> setRunning(bool running, {bool initialize = false}) async {
     if (running &&
         !initialize &&
         !ref.read(initProvider) &&
         _preparing == null) {
-      return Future.value(true);
+      return true;
     }
-    return _run(
+    if (running) {
+      final enabled = await RootVpnRoute.enabled;
+      RootVpnRoute.log('点击启动，非App进程开关=${enabled ? '开' : '关'}');
+      if (enabled) {
+        final root = await RootVpnRoute.checkRoot();
+        if (!root.ok) {
+          await dialogs.showMessage(
+            title: '非App进程走代理需要 root',
+            message: const TextSpan(
+              text:
+                  '未检测到 root 授权，已取消启动。请在 KernelSU / Magisk 的超级用户列表中给 FlClash Enhanced 授权 root 后重试。',
+            ),
+          );
+          return false;
+        }
+      }
+    }
+    final result = await _run(
       _RunRequest(phase: running ? _DispatchPhase.start : _DispatchPhase.stop),
       initialize: initialize,
     );
+    if (running && result) {
+      return _rootRouteAfterStart();
+    }
+    return result;
+  }
+
+  /// FlClash Enhanced: after the original VPN is up, route non-app
+  /// uids into it too. On failure stop the VPN so non-app processes
+  /// do not silently go direct.
+  Future<bool> _rootRouteAfterStart({bool external = false}) async {
+    if (!await RootVpnRoute.enabled) return true;
+    if (external) {
+      RootVpnRoute.log('外部启动（磁贴/开机/快捷方式），非App进程开关=开');
+      final root = await RootVpnRoute.checkRoot();
+      if (!root.ok) {
+        dialogs.showBanner(
+          '非App进程走代理未生效：没有 root 授权，请在 KernelSU / Magisk 给 FlClash Enhanced 授权',
+          level: BannerLevel.error,
+        );
+        return false;
+      }
+    }
+    final res = await RootVpnRoute.startRoute();
+    if (res.ok) return true;
+    await RootVpnRoute.stopRoute();
+    await _run(_RunRequest(phase: _DispatchPhase.stop));
+    await dialogs.showMessage(
+      title: '非App进程路由失败',
+      message: TextSpan(
+        text:
+            '${res.message}\n\nVPN 已停止，避免只有 App 走代理、非 App 进程直连。请确认已在 KernelSU / Magisk 给本 App 授权 root 后重试。',
+      ),
+    );
+    return false;
   }
 
   Future<bool> _run(_RunRequest request, {bool initialize = false}) {
@@ -380,6 +434,9 @@ class SetupAction extends _$SetupAction
   }
 
   Future<bool> _stop(_RunRequest request) async {
+    if (await RootVpnRoute.enabled) {
+      await RootVpnRoute.stopRoute();
+    }
     (Object, StackTrace)? unanswered;
     try {
       await _dispatch.send(request);
