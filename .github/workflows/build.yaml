@@ -12,7 +12,7 @@ on:
 env:
   GRADLE_OPTS: -Dorg.gradle.vfs.watch=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  FLUTTER_VERSION: '3.50.2'
+  FLUTTER_VERSION: '3.50.3'
   GO_VERSION: '1.27.3'
   CA_BUNDLE: cacert-2026-09-25.pem
   CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
