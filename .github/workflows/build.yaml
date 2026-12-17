@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 env:
-  GRADLE_OPTS: -Dorg.gradle.vfs.watch=false
+  GRADLE_OPTS: -Dorg.gradle.vfs.watch=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   FLUTTER_VERSION: '3.50.2'
   GO_VERSION: '1.27.3'
@@ -33,7 +33,8 @@ jobs:
       # Tool/download caches: next builds reuse these instead of
       # re-downloading NDK, Rust, pub/Gradle/Go deps and rule assets.
       - name: Cache Android NDK
-        uses: actions/cache@v4
+        id: cache-ndk
+        uses: actions/cache/restore@v4
         with:
           path: /usr/local/lib/android/sdk/ndk/28.2.13676358
           key: android-ndk-28.2.13676358-${{ runner.os }}
@@ -46,9 +47,11 @@ jobs:
             plugins/rust_api/rust
             android/core/jni
           cache-directories: .dart_tool/hooks_runner
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Cache Pub packages
-        uses: actions/cache@v4
+        id: cache-pub
+        uses: actions/cache/restore@v4
         with:
           path: ~/.pub-cache
           key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
@@ -56,7 +59,8 @@ jobs:
             pub-${{ runner.os }}-
 
       - name: Cache Gradle distribution and dependencies
-        uses: actions/cache@v4
+        id: cache-gradle
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -66,7 +70,8 @@ jobs:
             gradle-${{ runner.os }}-
 
       - name: Cache Go build cache
-        uses: actions/cache@v4
+        id: cache-go
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/go-build
           key: go-build-${{ runner.os }}-${{ hashFiles('concord/crates/tsnet/go/go.sum') }}
@@ -100,7 +105,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: 'gradle'
 
       - name: Setup Maven Mirror
         shell: bash
@@ -136,7 +140,9 @@ jobs:
         shell: bash
         run: |
           NDK_VERSION="28.2.13676358"
-          yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" >/dev/null 2>&1 || true
+          if [ ! -d "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" ]; then
+            yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" >/dev/null 2>&1 || true
+          fi
           echo "ANDROID_NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
@@ -144,6 +150,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache: false
           cache-dependency-path: concord/crates/tsnet/go/go.sum
 
       - name: Setup Flutter
@@ -187,6 +194,39 @@ jobs:
           unzip -l "$APK" | grep -E 'META-INF/xposed/(module.prop|java_init.list|scope.list)'
           # arm64 native libs only.
           unzip -l "$APK" | grep 'lib/' | awk '{print $4}' | cut -d/ -f2 | sort -u
+
+      # Save caches only on main: tag-scoped caches are never restored
+      # by the next version tag and just waste post-job time. Tag
+      # builds restore the main caches above.
+      - name: Save Android NDK cache
+        if: github.ref == 'refs/heads/main' && steps.cache-ndk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: ${{ steps.cache-ndk.outputs.cache-primary-key }}
+
+      - name: Save Pub cache
+        if: github.ref == 'refs/heads/main' && steps.cache-pub.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ steps.cache-pub.outputs.cache-primary-key }}
+
+      - name: Save Gradle cache
+        if: github.ref == 'refs/heads/main' && steps.cache-gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.cache-gradle.outputs.cache-primary-key }}
+
+      - name: Save Go build cache
+        if: github.ref == 'refs/heads/main' && steps.cache-go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/go-build
+          key: ${{ steps.cache-go.outputs.cache-primary-key }}
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
