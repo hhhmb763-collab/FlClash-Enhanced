@@ -6,6 +6,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/launch.dart';
 import 'package:fl_clash/plugins/root_vpn_route.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -47,6 +48,7 @@ class _NonAppRouteItemState extends State<_NonAppRouteItem> {
   @override
   Widget build(BuildContext context) {
     return ListItem.toggle(
+      leading: const GlyphIcon(AppGlyphs.vpn),
       title: const Text('非App进程走代理（Root）'),
       subtitle: const Text('chroot Ubuntu 等非 App 进程也走 VPN，启动时检测 root'),
       value: _enabled,
@@ -64,6 +66,7 @@ class _NonAppLogItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.logs),
       title: const Text('非App进程日志'),
       subtitle: const Text('单独记录，不和核心日志混，可复制导出'),
       widget: const NonAppRouteLogView(),
