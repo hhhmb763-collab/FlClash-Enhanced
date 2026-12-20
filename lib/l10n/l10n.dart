@@ -1047,17 +1047,17 @@ abstract class AppLocalizations {
   /// **'System proxy'**
   String get systemProxy;
 
-  /// No description provided for @safeMode.
+  /// No description provided for @developerNoSystemChanges.
   ///
   /// In en, this message translates to:
-  /// **'Safe mode'**
-  String get safeMode;
+  /// **'Does not change system settings'**
+  String get developerNoSystemChanges;
 
-  /// No description provided for @safeModeAppTitle.
+  /// No description provided for @developerAppTitle.
   ///
   /// In en, this message translates to:
-  /// **'{appName} (Safe mode)'**
-  String safeModeAppTitle(Object appName);
+  /// **'{appName} Developer'**
+  String developerAppTitle(Object appName);
 
   /// No description provided for @project.
   ///
@@ -3579,12 +3579,6 @@ abstract class AppLocalizations {
   /// **'None'**
   String get none;
 
-  /// No description provided for @advancedConfig.
-  ///
-  /// In en, this message translates to:
-  /// **'Advanced configuration'**
-  String get advancedConfig;
-
   /// No description provided for @addRule.
   ///
   /// In en, this message translates to:
@@ -3614,6 +3608,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Custom exit'**
   String get customExit;
+
+  /// No description provided for @existingExits.
+  ///
+  /// In en, this message translates to:
+  /// **'Existing exits'**
+  String get existingExits;
 
   /// No description provided for @inputExitName.
   ///
@@ -4442,12 +4442,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Custom'**
   String get customProfile;
-
-  /// No description provided for @customResources.
-  ///
-  /// In en, this message translates to:
-  /// **'Custom'**
-  String get customResources;
 
   /// No description provided for @unknownNetworkError.
   ///
@@ -7989,11 +7983,11 @@ abstract class AppLocalizations {
   /// **'The module requires {requirement}, which this device does not meet; it may not work as intended.'**
   String mitmModuleRequirementTip(Object requirement);
 
-  /// No description provided for @mitmExitModules.
+  /// No description provided for @mitmExitProfileNote.
   ///
   /// In en, this message translates to:
-  /// **'From modules: {modules}'**
-  String mitmExitModules(Object modules);
+  /// **'This setting applies only to “{name}”. Each profile has its own setting.'**
+  String mitmExitProfileNote(Object name);
 
   /// No description provided for @mitmModuleRiskTitle.
   ///
@@ -8372,6 +8366,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t read this module\'s hosts'**
   String get mitmModuleHostsUnread;
+
+  /// No description provided for @mitmModuleReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read: {error}'**
+  String mitmModuleReadFailed(Object error);
+
+  /// No description provided for @mitmModuleFileMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Module file not found'**
+  String get mitmModuleFileMissing;
 
   /// No description provided for @skipServerCertVerify.
   ///
@@ -8859,12 +8865,6 @@ abstract class AppLocalizations {
   /// **'Conditions on one field match any of them, on different fields all.'**
   String get httpConditionTip;
 
-  /// No description provided for @meshNetworks.
-  ///
-  /// In en, this message translates to:
-  /// **'Mesh network'**
-  String get meshNetworks;
-
   /// No description provided for @enableTailscale.
   ///
   /// In en, this message translates to:
@@ -8936,6 +8936,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tailscale will connect automatically when the FlClash service starts.'**
   String get tailnetStartHint;
+
+  /// No description provided for @tailnetSuspendedDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale will connect automatically when FlClash is no longer suspended.'**
+  String get tailnetSuspendedDesc;
 
   /// No description provided for @tailnetRetryHint.
   ///
@@ -9026,6 +9032,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Routing'**
   String get tailnetRouting;
+
+  /// No description provided for @tailnetInboundPorts.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbound ports'**
+  String get tailnetInboundPorts;
+
+  /// No description provided for @tailnetInboundPortsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Devices on your tailnet can reach these ports of this device through its Tailscale address.'**
+  String get tailnetInboundPortsNote;
+
+  /// No description provided for @tailnetInboundPortInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter ports from 1 to 65535, separated by commas.'**
+  String get tailnetInboundPortInvalid;
+
+  /// No description provided for @tailnetInboundTcpReserved.
+  ///
+  /// In en, this message translates to:
+  /// **'TCP port 1 is used by Tailscale.'**
+  String get tailnetInboundTcpReserved;
 
   /// No description provided for @tailnetOfficial.
   ///
@@ -9374,6 +9404,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 inbound of this subscription was ignored. You can trust the subscription in its settings.} other{{count} inbounds of this subscription were ignored. You can trust the subscription in its settings.}}'**
   String ignoredInbounds(num count);
+
+  /// No description provided for @profileResources.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile resources'**
+  String get profileResources;
+
+  /// No description provided for @resourcesBasic.
+  ///
+  /// In en, this message translates to:
+  /// **'Basic'**
+  String get resourcesBasic;
+
+  /// No description provided for @resourcesAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get resourcesAdvanced;
+
+  /// No description provided for @coreGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Core'**
+  String get coreGroup;
+
+  /// No description provided for @mitmTrustUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Status unknown'**
+  String get mitmTrustUnknown;
+
+  /// No description provided for @certificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Certificate'**
+  String get certificate;
+
+  /// No description provided for @mitmNoCertificateTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Decrypting HTTPS needs a root certificate that FlClash generates on this device.'**
+  String get mitmNoCertificateTip;
+
+  /// No description provided for @generate.
+  ///
+  /// In en, this message translates to:
+  /// **'Generate'**
+  String get generate;
+
+  /// No description provided for @mitmTrustNotGenerated.
+  ///
+  /// In en, this message translates to:
+  /// **'Not generated'**
+  String get mitmTrustNotGenerated;
 }
 
 class _AppLocalizationsDelegate

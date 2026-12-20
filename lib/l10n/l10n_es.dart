@@ -516,11 +516,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get systemProxy => 'Proxy del sistema';
 
   @override
-  String get safeMode => 'Modo seguro';
+  String get developerNoSystemChanges => 'No modifica los ajustes del sistema';
 
   @override
-  String safeModeAppTitle(Object appName) {
-    return '$appName (Modo seguro)';
+  String developerAppTitle(Object appName) {
+    return '$appName Developer';
   }
 
   @override
@@ -1869,9 +1869,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get none => 'Ninguno';
 
   @override
-  String get advancedConfig => 'Configuración avanzada';
-
-  @override
   String get addRule => 'Añadir regla';
 
   @override
@@ -1885,6 +1882,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get customExit => 'Salida personalizada';
+
+  @override
+  String get existingExits => 'Salidas existentes';
 
   @override
   String get inputExitName => 'Introduce el nombre de la salida';
@@ -2421,9 +2421,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get customProfile => 'Personalizado';
-
-  @override
-  String get customResources => 'Personalizado';
 
   @override
   String get unknownNetworkError => 'Error de red desconocido';
@@ -4527,8 +4524,8 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String mitmExitModules(Object modules) {
-    return 'De los módulos: $modules';
+  String mitmExitProfileNote(Object name) {
+    return 'Solo se aplica a «$name». Cada perfil tiene su propio ajuste.';
   }
 
   @override
@@ -4769,6 +4766,14 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get mitmModuleHostsUnread =>
       'No se pudieron leer los hosts de este módulo';
+
+  @override
+  String mitmModuleReadFailed(Object error) {
+    return 'No se pudo leer: $error';
+  }
+
+  @override
+  String get mitmModuleFileMissing => 'No se encontró el archivo del módulo';
 
   @override
   String get skipServerCertVerify =>
@@ -5085,9 +5090,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'Las condiciones de un mismo campo se cumplen con una de ellas; las de campos distintos, todas.';
 
   @override
-  String get meshNetworks => 'Red en malla';
-
-  @override
   String get enableTailscale => 'Activar Tailscale';
 
   @override
@@ -5127,6 +5129,10 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get tailnetStartHint =>
       'Tailscale se conectará automáticamente cuando se inicie el servicio de FlClash.';
+
+  @override
+  String get tailnetSuspendedDesc =>
+      'Tailscale se conectará automáticamente cuando FlClash deje de estar suspendido.';
 
   @override
   String get tailnetRetryHint =>
@@ -5181,6 +5187,20 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get tailnetRouting => 'Enrutamiento';
+
+  @override
+  String get tailnetInboundPorts => 'Puertos de entrada';
+
+  @override
+  String get tailnetInboundPortsNote =>
+      'Los dispositivos de tu tailnet pueden acceder a estos puertos de este dispositivo a través de su dirección de Tailscale.';
+
+  @override
+  String get tailnetInboundPortInvalid =>
+      'Introduce puertos del 1 al 65535, separados por comas.';
+
+  @override
+  String get tailnetInboundTcpReserved => 'Tailscale usa el puerto TCP 1.';
 
   @override
   String get tailnetOfficial => 'Tailscale';
@@ -5399,4 +5419,32 @@ class AppLocalizationsEs extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get profileResources => 'Recursos de perfil';
+
+  @override
+  String get resourcesBasic => 'Básicos';
+
+  @override
+  String get resourcesAdvanced => 'Avanzados';
+
+  @override
+  String get coreGroup => 'Núcleo';
+
+  @override
+  String get mitmTrustUnknown => 'Estado desconocido';
+
+  @override
+  String get certificate => 'Certificado';
+
+  @override
+  String get mitmNoCertificateTip =>
+      'Descifrar HTTPS requiere un certificado raíz que FlClash genera en este dispositivo.';
+
+  @override
+  String get generate => 'Generar';
+
+  @override
+  String get mitmTrustNotGenerated => 'No generado';
 }

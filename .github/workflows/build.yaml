@@ -44,7 +44,7 @@ jobs:
         with:
           workspaces: |
             concord
-            plugins/rust_api/rust
+            plugins/native/rust
             android/core/jni
           cache-directories: .dart_tool/hooks_runner
           save-if: ${{ github.ref == 'refs/heads/main' }}
