@@ -329,6 +329,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get update => 'Mettre à jour';
 
   @override
+  String get updatingProfiles => 'Mise à jour des profils en cours';
+
+  @override
   String get add => 'Ajouter';
 
   @override
@@ -514,6 +517,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get systemProxy => 'Proxy système';
+
+  @override
+  String systemProxyFailed(Object reason) {
+    return 'Échec de la configuration du proxy système : $reason';
+  }
 
   @override
   String get developerNoSystemChanges =>
@@ -2518,6 +2526,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get delayTest => 'Test de délai';
 
   @override
+  String get testingDelay => 'Test de latence en cours';
+
+  @override
   String get proxyGroupEmpty => 'Le groupe de proxys est vide';
 
   @override
@@ -2815,6 +2826,26 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get invalidDscpContent => 'Une marque DSCP ne peut pas dépasser 63';
+
+  @override
+  String vpnAddress(Object family) {
+    return 'CIDR $family';
+  }
+
+  @override
+  String invalidVpnAddress(Object family) {
+    return 'Saisissez une adresse et un préfixe $family valides.';
+  }
+
+  @override
+  String get vpnAddressHint =>
+      'Choisissez des adresses en dehors de la plage fake-ip.';
+
+  @override
+  String get vpnAddressSpace4 => 'Deux hôtes requis pour IP et DNS (+1).';
+
+  @override
+  String get vpnAddressSpace6 => 'DNS (+1) hors du sous-réseau.';
 
   @override
   String get invalidCidrContent =>
@@ -5285,10 +5316,6 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get meshExitNodeNote =>
       'Le nœud de sortie ne sert qu’au trafic que les règles ou groupes envoient vers TAILSCALE.';
-
-  @override
-  String get meshSubnetBypassNote =>
-      'Tant que les adresses privées sont contournées, les routes en 10.0.0.0/8 et 192.168.0.0/16 ne passent pas par FlClash.';
 
   @override
   String get deviceName => 'Nom de l’appareil';
