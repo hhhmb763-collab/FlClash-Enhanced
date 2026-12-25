@@ -332,6 +332,11 @@ Future<List<String>> vpnRouteAddress(Ref ref) async {
 
 @Riverpod(keepAlive: true)
 Future<VpnOptions> vpnOptions(Ref ref) async {
+  final cloneRevision = RootVpnRoute.cloneRevision;
+  void onCloneRevision() => ref.invalidateSelf();
+  cloneRevision.addListener(onCloneRevision);
+  ref.onDispose(() => cloneRevision.removeListener(onCloneRevision));
+
   final networkSetting = ref.watch(
     networkSettingProvider.select(
       (state) => (
@@ -347,17 +352,32 @@ Future<VpnOptions> vpnOptions(Ref ref) async {
   );
   final vpnSetting = ref.watch(vpnSettingProvider);
   final developerBuild = ref.watch(isDeveloperBuildProvider);
+  final sdkInt = ref.watch(versionProvider);
   final routeAddress = ref.watch(vpnRouteAddressProvider.future);
   final modules = ref.watch(mitmModuleNetworkProvider.future);
   final tun = clashConfig.tun;
+  final accessControl = vpnSetting.accessControlProps;
+  final vpnEnabled = vpnSetting.enable && !developerBuild;
+  final clonesCoveredByVpn = RootVpnRoute.clonesCoveredByVpn(
+    accessEnabled: accessControl.enable,
+    acceptMode: accessControl.mode == AccessControlMode.acceptSelected,
+    acceptList: accessControl.acceptList,
+    rejectList: accessControl.rejectList,
+    clones: RootVpnRoute.cloneCache,
+  );
+  final systemProxyEnabled =
+      vpnSetting.systemProxy &&
+      !networkSetting.authenticated &&
+      !developerBuild;
+  final cloneProxySkipped = sdkInt >= 37 && clonesCoveredByVpn;
+  RootVpnRoute.logCloneProxySkipped(
+    vpnEnabled && systemProxyEnabled && cloneProxySkipped,
+  );
   return VpnOptions(
-    enable: vpnSetting.enable && !developerBuild,
+    enable: vpnEnabled,
     // VpnService.setHttpProxy cannot carry credentials, so an authenticated
     // mixed port is left to TUN instead of declared as the system proxy.
-    systemProxy:
-        vpnSetting.systemProxy &&
-        !networkSetting.authenticated &&
-        !developerBuild,
+    systemProxy: systemProxyEnabled && !cloneProxySkipped,
     port: clashConfig.mixedPort,
     ipv6: vpnSetting.ipv6,
     dnsHijacking: vpnSetting.dnsHijacking,
