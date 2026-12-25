@@ -39,6 +39,10 @@ class RootVpnRoute {
   /// Bumped on every new log line so the log page can refresh.
   static final ValueNotifier<int> logRevision = ValueNotifier(0);
 
+  static final ValueNotifier<int> cloneRevision = ValueNotifier(0);
+
+  static bool? _proxySkippedLogged;
+
   static bool get enabledCached => system.isAndroid && _enabled;
 
   static Future<bool> get enabled async {
@@ -52,10 +56,14 @@ class RootVpnRoute {
     final prefs = await SharedPreferences.getInstance();
     _enabled = prefs.getBool(_enabledKey) ?? false;
     _routesApplied = prefs.getBool(_routesAppliedKey) ?? false;
-    _cloneCache = [
+    final clones = [
       for (final line in prefs.getStringList(_cloneCacheKey) ?? const <String>[])
         ?CloneApp.parseCache(line),
     ];
+    if (!listEquals(_cloneCache, clones)) {
+      _cloneCache = clones;
+      cloneRevision.value++;
+    }
     if (!_logsLoaded) {
       _logsLoaded = true;
       _logs
@@ -189,7 +197,10 @@ class RootVpnRoute {
       return null;
     }
     final apps = res.apps;
-    _cloneCache = apps;
+    if (!listEquals(_cloneCache, apps)) {
+      _cloneCache = apps;
+      cloneRevision.value++;
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_cloneCacheKey, [
       for (final app in apps) app.cacheLine,
@@ -242,6 +253,35 @@ class RootVpnRoute {
       uids: uids,
       reason: '黑名单排除分身 ${selected.length} 个，其余分身走代理',
     );
+  }
+
+  /// A covered clone sees the VPN's HTTP proxy at 127.0.0.1, which Android 17
+  /// blocks across profiles.
+  static bool clonesCoveredByVpn({
+    required bool accessEnabled,
+    required bool acceptMode,
+    required List<String> acceptList,
+    required List<String> rejectList,
+    required List<CloneApp> clones,
+  }) {
+    if (clones.isEmpty) return false;
+    if (!accessEnabled) return true;
+    if (acceptMode) {
+      return clones.any(
+        (app) =>
+            acceptList.contains(app.packageName) ||
+            acceptList.contains(app.entry),
+      );
+    }
+    return clones.any((app) => !rejectList.contains(app.packageName));
+  }
+
+  static void logCloneProxySkipped(bool skipped) {
+    if (_proxySkippedLogged == skipped) return;
+    _proxySkippedLogged = skipped;
+    if (skipped) {
+      log('分身使用 VPN：跳过 VPN HTTP 代理（Android 17 跨用户回环受限）');
+    }
   }
 
   /// Adds the root routing rules into the running VPN TUN: the
