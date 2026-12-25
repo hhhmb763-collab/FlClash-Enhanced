@@ -325,6 +325,14 @@ class Service {
     return RootRouteResult.fromMap(res);
   }
 
+  Future<RootRouteResult> rootDiagnose(List<int> cloneUids) async {
+    final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'rootDiagnose',
+      {'cloneUids': cloneUids},
+    );
+    return RootRouteResult.fromMap(res);
+  }
+
   Future<RootRouteResult> rootAutoLaunchSet(bool enabled) async {
     final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
       'rootAutoLaunchSet',

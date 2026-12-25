@@ -62,6 +62,13 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 RootVpnRoute.cloneApps(appContext.packageName)
             }
             "rootVpnRouteStop" -> runRoot(result) { RootVpnRoute.stop() }
+            "rootDiagnose" -> runRoot(result) {
+                RootVpnRoute.diagnose(
+                    cloneUids = call.argument<List<*>>("cloneUids")
+                        ?.mapNotNull { (it as? Number)?.toInt() }
+                        ?: emptyList(),
+                )
+            }
             "rootVpnRouteCleanupStale" -> runRoot(result) { RootVpnRoute.cleanupStale() }
             "rootAutoLaunchSet" -> runRoot(result) {
                 RootAutoLaunch.setEnabled(

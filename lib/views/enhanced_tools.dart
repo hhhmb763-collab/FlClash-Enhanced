@@ -6,6 +6,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/launch.dart';
 import 'package:fl_clash/plugins/root_vpn_route.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
@@ -68,7 +69,7 @@ class _NonAppLogItem extends StatelessWidget {
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.logs),
       title: const Text('非App进程日志'),
-      subtitle: const Text('单独记录，不和核心日志混，可复制导出'),
+      subtitle: const Text('单独记录，不和核心日志混，可复制诊断报告'),
       widget: const NonAppRouteLogView(),
     );
   }
@@ -106,6 +107,32 @@ class _NonAppRouteLogViewState extends State<NonAppRouteLogView> {
         children: [
           generateSection(
             items: [
+              ListItem(
+                title: const Text('复制诊断报告'),
+                subtitle: const Text('设备/版本/模式/名单/规则/校验打包，出问题发这个'),
+                onTap: () async {
+                  await Clipboard.setData(
+                    ClipboardData(
+                      text: RootVpnRoute.diagnosticReport(
+                        '${globalState.packageInfo.version}+${globalState.packageInfo.buildNumber}',
+                      ),
+                    ),
+                  );
+                  dialogs.showBanner('诊断报告已复制');
+                },
+              ),
+              ListItem(
+                title: const Text('采集诊断快照'),
+                subtitle: const Text('复现问题后点：记录当前规则、防火墙计数、逐 uid 校验、DNS'),
+                onTap: () async {
+                  final res = await RootVpnRoute.diagnoseSnapshot();
+                  dialogs.showBanner(
+                    res.ok ? '诊断快照已写入日志' : '诊断快照失败：${res.message}',
+                    level: res.ok ? BannerLevel.info : BannerLevel.error,
+                  );
+                  _refresh();
+                },
+              ),
               ListItem(
                 title: const Text('复制全部'),
                 onTap: () async {

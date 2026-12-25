@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fl_clash/common/system.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter/foundation.dart';
@@ -26,7 +28,7 @@ class RootVpnRoute {
   static const _logsKey = 'root_non_app_vpn_route_logs';
   static const _cloneCacheKey = 'root_clone_apps_cache';
   static const _routesAppliedKey = 'root_vpn_routes_applied';
-  static const _maxLogs = 300;
+  static const _maxLogs = 1000;
 
   static bool _enabled = false;
   static bool _routesApplied = false;
@@ -103,6 +105,36 @@ class RootVpnRoute {
     _logs.clear();
     logRevision.value++;
     await _persistLogs();
+  }
+
+  static void section(String title) => log('========== $title ==========');
+
+  static String diagnosticReport(String appVersion) {
+    return [
+      'FlClash Enhanced 诊断报告',
+      '生成时间: ${DateTime.now()}',
+      '软件版本: $appVersion',
+      '系统: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+      '非App进程开关: ${_enabled ? '开' : '关'}，root 路由已应用: $_routesApplied',
+      '分身缓存: ${_cloneCache.map((a) => '${a.entry} uid=${a.uid}').join(', ')}',
+      '',
+      '========== 完整日志 ==========',
+      exportText,
+    ].join('\n');
+  }
+
+  /// Run after reproducing a problem: counters show where packets stopped.
+  static Future<RootRouteResult> diagnoseSnapshot() async {
+    await load();
+    section('诊断快照（手动采集）');
+    final res = await service?.rootDiagnose([
+      for (final app in _cloneCache) app.uid,
+    ]);
+    final result =
+        res ??
+        const RootRouteResult(ok: false, message: 'diagnose unavailable');
+    log('诊断快照${result.ok ? '完成' : '失败'}:\n${result.message}');
+    return result;
   }
 
   // -------------------------------------------------------------- actions

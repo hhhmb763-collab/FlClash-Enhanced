@@ -36,6 +36,7 @@ object RootVpnRoute {
     private const val UID_RANGE = "0-9999"
     private const val FALLBACK_TABLE = "2026"
     private const val VPN_IPV4 = "198.18.0.1"
+    private const val VPN_DNS = "198.18.0.2"
     private const val VPN_IPV6 = "fdfe:dcba:9876::1"
 
     data class Result(
@@ -131,6 +132,17 @@ object RootVpnRoute {
         return Result(res.first == 0, res.second.trim())
     }
 
+    /**
+     * Full diagnostic snapshot for the log: rules, tables, firewall
+     * chains with counters, per-uid route lookups and DNS state.
+     * Read-only; safe to run any time root is granted.
+     */
+    fun diagnose(cloneUids: List<Int>): Result {
+        val res = runSuScript(diagnoseScript(cloneUids), timeoutSec = 30)
+            ?: return Result(false, "su not found or timed out")
+        return Result(res.first == 0, res.second.trim())
+    }
+
     fun stop(): Result {
         val res = runSuScript(cleanupScript(), timeoutSec = 20)
             ?: return Result(false, "su not found or timed out")
@@ -204,41 +216,113 @@ object RootVpnRoute {
         while ip -6 rule del priority $CLONE_PRIORITY 2>/dev/null; do :; done
         ip route flush table $FALLBACK_TABLE 2>/dev/null
         ip -6 route flush table $FALLBACK_TABLE 2>/dev/null
+        while iptables -D OUTPUT -j FLCLASH_CLONE_OUT 2>/dev/null; do :; done
+        while iptables -D INPUT -j FLCLASH_CLONE_IN 2>/dev/null; do :; done
+        while iptables -t nat -D OUTPUT -j FLCLASH_CLONE_DNS 2>/dev/null; do :; done
+        iptables -F FLCLASH_CLONE_OUT 2>/dev/null; iptables -X FLCLASH_CLONE_OUT 2>/dev/null
+        iptables -F FLCLASH_CLONE_IN 2>/dev/null; iptables -X FLCLASH_CLONE_IN 2>/dev/null
+        iptables -t nat -F FLCLASH_CLONE_DNS 2>/dev/null; iptables -t nat -X FLCLASH_CLONE_DNS 2>/dev/null
         echo cleaned
     """.trimIndent()
+
+    private fun diagnoseScript(cloneUids: List<Int>): String {
+        val uids = cloneUids.filter { it > 9999 }.distinct()
+        val verify = (listOf(0) + uids).joinToString("\n") { uid ->
+            "echo \"route get 8.8.8.8 uid $uid: ${'$'}" +
+                "(ip route get 8.8.8.8 uid $uid 2>&1 | head -n 1)\"\n" +
+                "echo \"route get $VPN_DNS uid $uid: ${'$'}" +
+                "(ip route get $VPN_DNS uid $uid 2>&1 | head -n 1)\""
+        }
+        return """
+        echo "== device =="
+        getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.build.display.id
+        echo "== ip rule =="; ip rule show 2>&1
+        echo "== ip -6 rule =="; ip -6 rule show 2>&1
+        echo "== tun addr =="; ip -o addr show 2>/dev/null | grep -E 'tun|198\.18' ; ip -o link show 2>/dev/null | grep -E 'tun'
+        echo "== route table $FALLBACK_TABLE =="; ip route show table $FALLBACK_TABLE 2>&1
+        echo "== all default routes =="; ip route show table all 2>/dev/null | grep -E '^default'
+        echo "== verify per uid =="
+        $verify
+        echo "== iptables OUTPUT =="; iptables -S OUTPUT 2>&1 | head -n 30
+        echo "== iptables fw_OUTPUT =="; iptables -S fw_OUTPUT 2>&1 | head -n 30
+        echo "== iptables fw_INPUT =="; iptables -S fw_INPUT 2>&1 | head -n 30
+        echo "== clone chains counters =="
+        iptables -L FLCLASH_CLONE_OUT -v -n -x 2>&1; iptables -L FLCLASH_CLONE_IN -v -n -x 2>&1; iptables -t nat -L FLCLASH_CLONE_DNS -v -n -x 2>&1
+        echo "== nat OUTPUT =="; iptables -t nat -S OUTPUT 2>&1 | head -n 20
+        echo "== dns props =="; getprop | grep -iE 'dns|private_dns' | head -n 20
+        echo "== connectivity dns =="; dumpsys connectivity 2>/dev/null | grep -iE 'DnsAddresses|PrivateDns|NetworkAgentInfo.*tun|VALIDATED' | head -n 30
+        echo "== end diagnose =="
+        """.trimIndent()
+    }
 
     private fun startScript(nonApp: Boolean, cloneUids: List<Int>): String {
         val uids = cloneUids.filter { it > 9999 }.distinct()
         val cloneRules = uids.joinToString("\n") { uid ->
             "ip rule add priority $CLONE_PRIORITY iif lo uidrange $uid-$uid " +
-                "lookup \"\$TABLE\" || exit 26"
+                "lookup \"${'$'}TABLE\"; echo \"clone rule uid $uid exit=${'$'}?\""
         }
         val cloneRules6 = uids.joinToString("\n") { uid ->
             "ip -6 rule add priority $CLONE_PRIORITY iif lo uidrange $uid-$uid " +
-                "lookup \"\$TABLE6\" 2>/dev/null || echo \"warn: ipv6 clone rule $uid failed\""
+                "lookup \"${'$'}TABLE6\" 2>/dev/null; echo \"clone rule6 uid $uid exit=${'$'}?\""
         }
         val nonAppRule = if (nonApp) {
             "ip rule add priority $PRIORITY iif lo uidrange $UID_RANGE " +
-                "lookup \"\$TABLE\" || exit 23"
+                "lookup \"${'$'}TABLE\"; echo \"non-app rule exit=${'$'}?\""
         } else {
             "echo \"non-app rule off\""
         }
         val nonAppRule6 = if (nonApp) {
             "ip -6 rule add priority $PRIORITY iif lo uidrange $UID_RANGE " +
-                "lookup \"\$TABLE6\" 2>/dev/null"
+                "lookup \"${'$'}TABLE6\" 2>/dev/null; echo \"non-app rule6 exit=${'$'}?\""
         } else {
             "true"
         }
-        val verifyUid = when {
-            nonApp -> "0"
-            uids.isNotEmpty() -> uids.first().toString()
-            else -> ""
+        // ColorOS/oplus firewall chains (fw_OUTPUT/fw_INPUT) can REJECT
+        // clone-user packets headed for the VPN TUN even when policy
+        // routing is right, and clone DNS bypasses the VPN resolver.
+        // Accept clone traffic at the head of OUTPUT/INPUT and DNAT
+        // clone DNS to the VPN DNS, all in our own chains so cleanup
+        // removes exactly what we added.
+        val cloneChains = if (uids.isEmpty()) {
+            "echo \"no clone uids, skip clone firewall/dns chains\""
+        } else {
+            val out = uids.joinToString("\n") { uid ->
+                "iptables -A FLCLASH_CLONE_OUT -m owner --uid-owner $uid -o \"${'$'}TUN\" -j ACCEPT; echo \"clone accept-out uid $uid exit=${'$'}?\""
+            }
+            val dns = uids.joinToString("\n") { uid ->
+                "iptables -t nat -A FLCLASH_CLONE_DNS -m owner --uid-owner $uid -p udp --dport 53 -j DNAT --to-destination $VPN_DNS:53; echo \"clone dns udp uid $uid exit=${'$'}?\"\n" +
+                    "iptables -t nat -A FLCLASH_CLONE_DNS -m owner --uid-owner $uid -p tcp --dport 53 -j DNAT --to-destination $VPN_DNS:53; echo \"clone dns tcp uid $uid exit=${'$'}?\""
+            }
+            """
+            iptables -N FLCLASH_CLONE_OUT 2>/dev/null; iptables -F FLCLASH_CLONE_OUT
+            iptables -N FLCLASH_CLONE_IN 2>/dev/null; iptables -F FLCLASH_CLONE_IN
+            iptables -t nat -N FLCLASH_CLONE_DNS 2>/dev/null; iptables -t nat -F FLCLASH_CLONE_DNS
+            $out
+            iptables -A FLCLASH_CLONE_IN -i "${'$'}TUN" -j ACCEPT; echo "clone accept-in exit=${'$'}?"
+            $dns
+            iptables -I OUTPUT 1 -j FLCLASH_CLONE_OUT; echo "jump OUTPUT exit=${'$'}?"
+            iptables -I INPUT 1 -j FLCLASH_CLONE_IN; echo "jump INPUT exit=${'$'}?"
+            iptables -t nat -I OUTPUT 1 -j FLCLASH_CLONE_DNS; echo "jump nat OUTPUT exit=${'$'}?"
+            """.trimIndent()
+        }
+        val verifyUids = (if (nonApp) listOf(0) else emptyList()) + uids
+        val verify = verifyUids.joinToString("\n") { uid ->
+            """
+            R=${'$'}(ip route get 8.8.8.8 uid $uid 2>&1 | head -n 1); echo "verify uid $uid 8.8.8.8: ${'$'}R"
+            case "${'$'}R" in *"dev ${'$'}TUN"*) echo "verify uid $uid PASS";; *) echo "verify uid $uid FAIL: not routed via ${'$'}TUN"; FAILS=${'$'}((FAILS+1));; esac
+            R=${'$'}(ip route get $VPN_DNS uid $uid 2>&1 | head -n 1); echo "verify uid $uid dns $VPN_DNS: ${'$'}R"
+            """.trimIndent()
         }
         return """
         set -u
+        FAILS=0
+        echo "== start root route: nonApp=$nonApp cloneUids=${uids.joinToString(",")} =="
         ${cleanupScript()}
+        echo "== ip rule before =="; ip rule show 2>&1
+        echo "== ip -6 rule before =="; ip -6 rule show 2>&1
+        echo "== fw_OUTPUT before =="; iptables -S fw_OUTPUT 2>&1 | head -n 30
+        echo "== fw_INPUT before =="; iptables -S fw_INPUT 2>&1 | head -n 30
 
-        # Wait for the VPN TUN to come up (VPN start is async).
         TUN=""
         i=0
         while [ ${'$'}i -lt 25 ]; do
@@ -248,22 +332,16 @@ object RootVpnRoute {
           sleep 0.2
         done
         if [ -z "${'$'}TUN" ]; then
-          # Fallback: a tun device with a default route in some table.
           TUN=${'$'}(ip -o link show 2>/dev/null | awk -F': ' '{print ${'$'}2}' | grep -E '^tun[0-9]+' | head -n 1)
         fi
         if [ -z "${'$'}TUN" ]; then
-          echo "VPN TUN interface not found; is the VPN running?"
+          echo "FAIL: VPN TUN interface not found; is the VPN running?"
+          ip -o addr show 2>&1 | head -n 30
           exit 21
         fi
         echo "tun=${'$'}TUN"
+        ip addr show dev "${'$'}TUN" 2>&1 | head -n 10
 
-        # Discover Android's VPN routing table: the table whose
-        # default route goes via the TUN, else the table Android
-        # already uses for app uidranges into the VPN.
-        # Android names the VPN table after the TUN device itself,
-        # but the table may lag the interface by a moment on first
-        # start, so wait for its default route instead of guessing
-        # another table (a wrong table silently routes direct).
         TABLE=""
         i=0
         while [ ${'$'}i -lt 25 ]; do
@@ -276,36 +354,40 @@ object RootVpnRoute {
         done
         if [ -z "${'$'}TABLE" ]; then
           TABLE=$FALLBACK_TABLE
-          ip route replace default dev "${'$'}TUN" table ${'$'}TABLE || { echo "fallback route failed"; ip route show table all 2>/dev/null | grep -E "dev ${'$'}TUN" | head -n 5; exit 22; }
+          ip route replace default dev "${'$'}TUN" table ${'$'}TABLE; echo "fallback route exit=${'$'}?"
           echo "using fallback table ${'$'}TABLE"
         else
           echo "vpn table=${'$'}TABLE"
         fi
+        echo "== route table ${'$'}TABLE =="; ip route show table "${'$'}TABLE" 2>&1
 
         $nonAppRule
         $cloneRules
-        ip rule show | grep -E "^($PRIORITY|$CLONE_PRIORITY):" || exit 24
+        $cloneChains
+        echo "== ip rule after =="; ip rule show 2>&1
         echo "ipv4 nonApp=$nonApp cloneUids=${uids.joinToString(",")} -> table ${'$'}TABLE via ${'$'}TUN"
-        if [ -n "$verifyUid" ]; then
-          echo "verify uid $verifyUid: ${'$'}(ip route get 8.8.8.8 uid $verifyUid 2>&1 | head -n 1)"
-          ip route get 8.8.8.8 uid $verifyUid 2>/dev/null | grep -q "dev ${'$'}TUN" || { echo "verify failed: uid $verifyUid not routed via ${'$'}TUN"; exit 25; }
-        fi
+        echo "== verify per uid =="
+        $verify
 
-        # IPv6 only when the VPN TUN really carries IPv6.
         if ip -6 -o addr show dev "${'$'}TUN" 2>/dev/null | grep -qi '$VPN_IPV6'; then
           TABLE6=${'$'}(ip -6 route show table all 2>/dev/null | grep -E "^default .* dev ${'$'}TUN( |${'$'})" | grep -oE 'table [0-9]+' | awk '{print ${'$'}2}' | head -n 1)
           if [ -z "${'$'}TABLE6" ]; then
             TABLE6=$FALLBACK_TABLE
-            ip -6 route add default dev "${'$'}TUN" table ${'$'}TABLE6 2>/dev/null
+            ip -6 route add default dev "${'$'}TUN" table ${'$'}TABLE6 2>/dev/null; echo "fallback route6 exit=${'$'}?"
           fi
-          if $nonAppRule6; then
-            echo "ipv6 rules -> table ${'$'}TABLE6 via ${'$'}TUN"
-          else
-            echo "warn: ipv6 rule failed, ipv6 root-routed traffic may go direct"
-          fi
+          $nonAppRule6
           $cloneRules6
+          echo "ipv6 rules -> table ${'$'}TABLE6 via ${'$'}TUN"
+          echo "== ip -6 rule after =="; ip -6 rule show 2>&1
         else
           echo "vpn ipv6 not present, ipv4 only"
+        fi
+        echo "== dns =="; getprop | grep -iE 'dns|private_dns' | head -n 20
+        echo "clone dns redirected to $VPN_DNS (vpn dns)"
+        if [ "${'$'}FAILS" -gt 0 ]; then
+          echo "RESULT: FAIL ${'$'}FAILS uid verify failed, rules kept for diagnosis"
+        else
+          echo "RESULT: OK all uid verify passed"
         fi
         exit 0
         """.trimIndent()

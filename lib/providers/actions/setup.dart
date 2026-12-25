@@ -266,9 +266,7 @@ class SetupAction extends _$SetupAction
     if (running) {
       final enabled = await RootVpnRoute.enabled;
       final plan = _clonePlan(RootVpnRoute.cloneCache);
-      RootVpnRoute.log(
-        '点击启动，非App进程开关=${enabled ? '开' : '关'}，分身: ${plan.reason}',
-      );
+      _logAccessState('点击启动', enabled, plan);
       if (enabled || plan.needsRoot) {
         final root = await RootVpnRoute.checkRoot();
         if (!root.ok) {
@@ -291,6 +289,22 @@ class SetupAction extends _$SetupAction
       return _rootRouteAfterStart();
     }
     return result;
+  }
+
+  void _logAccessState(String trigger, bool nonApp, CloneRoutePlan plan) {
+    final access = ref.read(vpnSettingProvider).accessControlProps;
+    RootVpnRoute.section('启动: $trigger');
+    RootVpnRoute.log(
+      '访问控制: ${access.enable ? (access.mode == AccessControlMode.acceptSelected ? '白名单（只代理勾选）' : '黑名单（排除勾选）') : '未开启（全局代理）'}',
+    );
+    RootVpnRoute.log('白名单 acceptList(${access.acceptList.length}): ${access.acceptList}');
+    RootVpnRoute.log('黑名单 rejectList(${access.rejectList.length}): ${access.rejectList}');
+    RootVpnRoute.log(
+      '非App进程开关=${nonApp ? '开' : '关'}，分身计划: ${plan.reason}，uid=${plan.uids}，needsRoot=${plan.needsRoot}',
+    );
+    RootVpnRoute.log(
+      '分身缓存(${RootVpnRoute.cloneCache.length}): ${RootVpnRoute.cloneCache.map((a) => '${a.entry} uid=${a.uid}').join(', ')}',
+    );
   }
 
   /// Clone routing plan for the saved access-control state.
@@ -317,10 +331,7 @@ class SetupAction extends _$SetupAction
     var plan = _clonePlan(RootVpnRoute.cloneCache);
     if (!nonApp && !plan.needsRoot) return true;
     if (external) {
-      RootVpnRoute.log(
-        '外部启动（磁贴/开机/快捷方式），非App进程开关=${nonApp ? '开' : '关'}，'
-        '分身: ${plan.reason}',
-      );
+      _logAccessState('外部启动（磁贴/开机/快捷方式）', nonApp, plan);
       final root = await RootVpnRoute.checkRoot();
       if (!root.ok) {
         dialogs.showBanner(
@@ -334,7 +345,7 @@ class SetupAction extends _$SetupAction
     // are picked up; fall back to the cache if enumeration fails.
     final fresh = await RootVpnRoute.loadCloneApps();
     if (fresh != null) plan = _clonePlan(fresh);
-    RootVpnRoute.log('分身路由计划: ${plan.reason}，uid=${plan.uids}');
+    RootVpnRoute.log('分身路由计划（枚举刷新后）: ${plan.reason}，uid=${plan.uids}');
     if (!nonApp && plan.uids.isEmpty) {
       // Planned clones are gone (uncloned since); clear old rules.
       if (RootVpnRoute.routesApplied) await RootVpnRoute.stopRoute();
@@ -344,7 +355,15 @@ class SetupAction extends _$SetupAction
       nonApp: nonApp,
       cloneUids: plan.uids,
     );
-    if (res.ok) return true;
+    if (res.ok) {
+      if (res.message.contains('RESULT: FAIL')) {
+        dialogs.showBanner(
+          '分身/非App路由校验 FAIL，VPN 保持运行，请到非App进程日志复制诊断报告',
+          level: BannerLevel.error,
+        );
+      }
+      return true;
+    }
     if (!fatal) {
       dialogs.showBanner(
         '非App/分身路由重加失败，请看非App进程日志',
@@ -501,6 +520,7 @@ class SetupAction extends _$SetupAction
   }
 
   Future<bool> _stop(RunRequest request) async {
+    RootVpnRoute.section('停止');
     if (await RootVpnRoute.enabled || RootVpnRoute.routesApplied) {
       await RootVpnRoute.stopRoute();
     }
