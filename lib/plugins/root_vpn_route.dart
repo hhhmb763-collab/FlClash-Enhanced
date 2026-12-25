@@ -360,11 +360,6 @@ class RootAutoLaunch {
     if (!system.isAndroid) return;
     final prefs = await SharedPreferences.getInstance();
     _enabled = prefs.getBool(_enabledKey) ?? false;
-    _routesApplied = prefs.getBool(_routesAppliedKey) ?? false;
-    _cloneCache = [
-      for (final line in prefs.getStringList(_cloneCacheKey) ?? const <String>[])
-        ?CloneApp.parseCache(line),
-    ];
   }
 
   /// Installs/removes the service.d script. Returns the result;
