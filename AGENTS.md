@@ -73,7 +73,7 @@ structural review, verifying a change, running the app, and releases.
 
 ## FlClash Enhanced（本仓库增强层）
 
-当前版本 v0.0.8，基于上游 concord-net/FlClash v0.9.7（`.github/upstream-version.txt` 记录已适配上游版本）。包名 `io.github.hhhmb763collab.flclashenhanced`，与上游版可共存；只发布安卓 arm64 正式包。上面的上游规则继续有效，本节是增强层的构建方式、目录结构、约定与注意事项，冲突时以本节为准。
+当前版本 v0.0.9，基于上游 concord-net/FlClash v0.9.7（`.github/upstream-version.txt` 记录已适配上游版本）。包名 `io.github.hhhmb763collab.flclashenhanced`，与上游版可共存；只发布安卓 arm64 正式包。上面的上游规则继续有效，本节是增强层的构建方式、目录结构、约定与注意事项，冲突时以本节为准。
 
 ### 构建方式
 
@@ -107,7 +107,7 @@ structural review, verifying a change, running the app, and releases.
 
 ### 注意事项
 
-- 已知问题（未解决，勿写成已修复）：分身 Muse 真机实测路由校验 PASS 但防火墙计数器 0、应用判定无网络未发包（2026-12-25 诊断报告），分身联网仍待真机验证；分身用户看不到主用户 VPN 网络的应用层判定，代理软件内暂无法改。
+- 已知问题（修复待真机验证，勿写成已验证解决）：分身 Muse 断网真因为 Android 17 跨 profile 回环拦截（分身连主用户 127.0.0.1 代理被拦，2026-12-25 诊断计数器 0 是快照时无请求、非应用未发包）；v0.0.9 分身在 VPN 覆盖时跳过 setHttpProxy 全走 TUN，分身缓存为空时修复不生效（需先打开访问控制页枚举）、缓存变化需点重启提示。
 - 访问控制运行中修改不立即生效，需重启 VPN（首页重启提示）；白名单下未勾选的系统应用 uid 在 0-9999 范围内，开启非App开关时可能被 root 规则带进代理，这是已知副作用，不要擅自收窄 uid 范围（chroot 非 root 用户依赖）。
 - 热点转发包无 uid，规则必须带 `iif lo` 只处理本机流量，否则热点设备断网；校验命令用 `ip route get ... uid <uid>`，不要加 `iif lo`（会被当转发包忽略 uid 而误报）。
 - Manifest 里模块 `android:description` 必须是字符串资源引用，写死文字 AAPT 报错。
