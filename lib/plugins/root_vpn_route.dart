@@ -126,6 +126,24 @@ class RootVpnRoute {
   /// clones exist without probing root on every start.
   static List<CloneApp> get cloneCache => _cloneCache;
 
+  static CloneApp? cloneByUid(int uid) {
+    for (final app in _cloneCache) {
+      if (app.uid == uid) return app;
+    }
+    return null;
+  }
+
+  static bool _cloneCacheEnsured = false;
+
+  static Future<void> ensureCloneCacheForRequests() async {
+    if (_cloneCacheEnsured || !system.isAndroid) return;
+    _cloneCacheEnsured = true;
+    await load();
+    if (_cloneCache.isEmpty && _routesApplied) {
+      await loadCloneApps();
+    }
+  }
+
   static bool get routesApplied => _routesApplied;
 
   /// Enumerates ColorOS clone-user apps (user 999, some models 10)

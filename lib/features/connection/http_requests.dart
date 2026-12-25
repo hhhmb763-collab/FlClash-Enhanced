@@ -36,6 +36,7 @@ extension MitmExchangeSummaryExt on MitmExchangeSummary {
     if (status > 0) '$status',
     error,
     app?.process ?? '',
+    app?.processLabel ?? '',
   ];
 }
 
@@ -214,7 +215,7 @@ HttpFilterController httpFilters() => ConditionFilterController(
   valuesInText: (field) => currentAppLocalizations.httpConditionValuesIn(field),
   conditionTip: () => currentAppLocalizations.httpConditionTip,
   suggestedValuesOf: (field, item) => switch (field) {
-    HttpField.app => [item.app?.process ?? ''],
+    HttpField.app => [item.app?.processLabel ?? ''],
     _ => field.valuesOf(item),
   },
 );

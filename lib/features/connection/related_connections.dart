@@ -113,7 +113,9 @@ class RelatedConnectionRow extends StatelessWidget {
         showsState: false,
       ),
       title: Text(
-        metadata.process.isNotEmpty ? metadata.process : metadata.host,
+        trackerProcessLabel(metadata).isNotEmpty
+            ? trackerProcessLabel(metadata)
+            : metadata.host,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

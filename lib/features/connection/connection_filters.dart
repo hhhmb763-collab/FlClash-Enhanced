@@ -365,7 +365,7 @@ class ConnectionFilterController
           ConnectionField.host => [
             item.metadata.host.isNotEmpty ? item.metadata.host : item.title,
           ],
-          ConnectionField.app => [item.metadata.process],
+          ConnectionField.app => [item.metadata.processLabel],
           ConnectionField.ip => [item.metadata.destinationIP],
           _ => field.valuesOf(item),
         },
@@ -414,6 +414,7 @@ Object trackerRepeatKeyOf(TrackerInfo trackerInfo) {
     trackerInfo.title,
     metadata.destinationPort,
     metadata.process,
+    metadata.uid,
   );
 }
 

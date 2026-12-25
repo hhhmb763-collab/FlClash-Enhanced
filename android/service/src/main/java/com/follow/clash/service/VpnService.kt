@@ -55,11 +55,19 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
     private fun resolvePackage(uid: Int): String {
         val cached = uidPackageNameMap[uid]
         if (cached != null) return cached
+        // ColorOS clone apps run in user 999 (some models 10), which the
+        // main user's PackageManager cannot see: getPackagesForUid of a
+        // clone uid is null, so clone requests showed no app at all. A
+        // clone shares the main app's appId, so resolve by appId; the
+        // full clone uid still reaches the UI, which marks it 分身.
+        val userId = uid / 100000
+        val lookupUid = if (userId == 999 || userId == 10) uid % 100000 else uid
         val packageName = packageManager
-            .getPackagesForUid(uid)
+            .getPackagesForUid(lookupUid)
             ?.firstOrNull()
             ?.takeIf { it.isNotEmpty() }
             .orEmpty()
+        if (packageName.isEmpty()) return packageName
         return uidPackageNameMap.putIfAbsent(uid, packageName) ?: packageName
     }
 

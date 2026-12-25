@@ -176,7 +176,7 @@ jobs:
         shell: bash
         run: |
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings lib/plugins/root_vpn_route.dart lib/plugins/service.dart lib/views/enhanced_tools.dart lib/views/access.dart lib/views/tools.dart lib/views/config/general.dart lib/providers/actions/setup.dart lib/bootstrap.dart
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib/plugins/root_vpn_route.dart lib/plugins/service.dart lib/views/enhanced_tools.dart lib/views/access.dart lib/views/tools.dart lib/views/config/general.dart lib/providers/actions/setup.dart lib/bootstrap.dart lib/models/common.dart lib/models/core.dart lib/models/connection_query.dart lib/features/connection/tracker_texts.dart lib/features/connection/tracker_app_well.dart lib/features/connection/tracker_info_detail.dart lib/features/connection/tracker_selection.dart lib/features/connection/related_connections.dart lib/features/connection/connection_filters.dart lib/features/connection/http_requests.dart lib/views/connection/requests.dart lib/views/dashboard/widgets/connections_table.dart
 
       - name: Build Android arm64 release
         shell: bash

@@ -4,6 +4,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/root_vpn_route.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -68,6 +69,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
   @override
   void initState() {
     super.initState();
+    unawaited(RootVpnRoute.ensureCloneCacheForRequests());
     if (_segment == RequestsSegment.http &&
         !_showsHttp(ref.read(patchClashConfigProvider))) {
       _segment = RequestsSegment.connections;

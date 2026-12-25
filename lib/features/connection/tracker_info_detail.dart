@@ -41,8 +41,8 @@ class TrackerPathSection extends ConsumerWidget {
         if (metadata.process.isNotEmpty || metadata.uid != 0)
           TrackerRailRow(
             first: true,
-            title: metadata.process.isNotEmpty
-                ? metadata.process
+            title: trackerProcessLabel(metadata).isNotEmpty
+                ? trackerProcessLabel(metadata)
                 : '${metadata.uid}',
             subtitle: appLocalizations.process,
             labels: [

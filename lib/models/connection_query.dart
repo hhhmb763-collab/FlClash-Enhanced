@@ -40,7 +40,11 @@ enum ConnectionField implements RecordField<TrackerInfo> {
     final metadata = trackerInfo.metadata;
     return switch (this) {
       ConnectionField.host => [metadata.host, trackerInfo.title],
-      ConnectionField.app => [metadata.process, metadata.processPath],
+      ConnectionField.app => [
+        metadata.process,
+        metadata.processLabel,
+        metadata.processPath,
+      ],
       ConnectionField.exit => trackerInfo.chains,
       ConnectionField.rule => [
         trackerRuleText(currentAppLocalizations, trackerInfo),
@@ -107,6 +111,7 @@ enum HttpField implements RecordField<MitmExchangeSummary> {
     HttpField.kind => [exchange.kind],
     HttpField.app => [
       exchange.app?.process ?? '',
+      exchange.app?.processLabel ?? '',
       exchange.app?.processPath ?? '',
     ],
   };

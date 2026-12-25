@@ -202,6 +202,16 @@ abstract class MitmApp with _$MitmApp {
       _$MitmAppFromJson(json);
 }
 
+extension MitmAppCloneExt on MitmApp {
+  /// As [MetadataCloneExt.processLabel]: clones carry the 分身 mark.
+  String get processLabel {
+    final userId = (uid ?? 0) ~/ 100000;
+    if (userId != 999 && userId != 10) return process.trim();
+    final name = process.trim();
+    return name.isEmpty ? '分身应用' : '$name（分身）';
+  }
+}
+
 /// A page of Concord's `mitm.query`, newest first.
 @freezed
 abstract class MitmQueryPage with _$MitmQueryPage {

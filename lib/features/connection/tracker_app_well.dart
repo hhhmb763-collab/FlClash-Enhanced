@@ -1,8 +1,11 @@
 import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/root_vpn_route.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
+
+import 'tracker_texts.dart';
 
 class TrackerAppWell extends StatelessWidget implements ListLeadingSpace {
   final TrackerInfo trackerInfo;
@@ -30,7 +33,7 @@ class TrackerAppWell extends StatelessWidget implements ListLeadingSpace {
     if (icon != null) {
       return SizedBox.square(dimension: size, child: icon);
     }
-    final process = trackerInfo.metadata.process;
+    final process = trackerProcessLabel(trackerInfo.metadata);
     final initial = (process.isNotEmpty ? process : trackerInfo.title)
         .characters
         .firstOrNull
@@ -56,11 +59,16 @@ class TrackerAppWell extends StatelessWidget implements ListLeadingSpace {
 
   @override
   Widget build(BuildContext context) {
-    final process = trackerInfo.metadata.process;
-    final well = process.isEmpty
+    final metadata = trackerInfo.metadata;
+    // A clone shares the main app's package and icon; when the core
+    // resolved no package, the clone cache supplies it.
+    final iconId = metadata.process.isNotEmpty
+        ? appIconIdOf(metadata)
+        : RootVpnRoute.cloneByUid(metadata.uid)?.packageName ?? '';
+    final well = iconId.isEmpty
         ? _buildWell(context, null)
         : OwnPackageIcon(
-            packageName: appIconIdOf(trackerInfo.metadata),
+            packageName: iconId,
             size: size,
             builder: _buildWell,
           );

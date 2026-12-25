@@ -5,6 +5,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/root_vpn_route.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 
@@ -152,6 +153,17 @@ String trackerCopyText(TrackerInfo trackerInfo) {
   return trackerEndpointText(metadata.destinationIP, metadata.destinationPort);
 }
 
+/// The app a connection belongs to, clones marked 分身. When the core
+/// resolved no package for a clone uid, the clone enumeration cache
+/// names it instead of leaving the row blank.
+String trackerProcessLabel(Metadata metadata) {
+  if (metadata.process.trim().isNotEmpty || !metadata.isCloneApp) {
+    return metadata.processLabel;
+  }
+  final clone = RootVpnRoute.cloneByUid(metadata.uid);
+  return clone == null ? metadata.processLabel : '${clone.packageName}（分身）';
+}
+
 /// The line under a connection's name: its app, the node it left by, and
 /// whether it is still open.
 String trackerHeadline(
@@ -159,7 +171,7 @@ String trackerHeadline(
   TrackerInfo trackerInfo,
   String lifetime,
 ) => [
-  trackerInfo.metadata.process.trim(),
+  trackerProcessLabel(trackerInfo.metadata),
   for (final part in trackerHeadlineLabels(
     appLocalizations,
     trackerInfo,

@@ -116,6 +116,23 @@ abstract class Metadata with _$Metadata {
       _$MetadataFromJson(json);
 }
 
+extension MetadataCloneExt on Metadata {
+  /// ColorOS clone apps run in user 999 (some models 10); their uid is
+  /// userId * 100000 + appId, and [process] carries the shared package.
+  bool get isCloneApp {
+    final userId = uid ~/ 100000;
+    return userId == 999 || userId == 10;
+  }
+
+  /// The app as request lists name it: clones carry the 分身 mark, and a
+  /// clone whose package did not resolve still names itself.
+  String get processLabel {
+    final name = process.trim();
+    if (!isCloneApp) return name;
+    return name.isEmpty ? '分身应用' : '$name（分身）';
+  }
+}
+
 @freezed
 abstract class ConnectionFailure with _$ConnectionFailure {
   const factory ConnectionFailure({
@@ -222,6 +239,7 @@ extension TrackerInfoExt on TrackerInfo {
     metadata.sourceIP,
     metadata.sourcePort,
     metadata.process,
+    metadata.processLabel,
     metadata.processPath,
     metadata.remoteDestination,
     metadata.destinationIPASN,

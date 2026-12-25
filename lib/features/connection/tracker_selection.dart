@@ -197,7 +197,7 @@ class TrackerInfoHeader extends ConsumerWidget {
       subtitle: TrackerLifetime(
         trackerInfo: trackerInfo,
         builder: (lifetime) => RecordLabelLine(
-          text: trackerInfo.metadata.process.trim(),
+          text: trackerProcessLabel(trackerInfo.metadata),
           labels: [
             for (final part in trackerHeadlineLabels(
               appLocalizations,
