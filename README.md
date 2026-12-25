@@ -2,7 +2,7 @@
 
 <h1>FlClash Enhanced</h1>
 
-<p><strong>安卓增强版</strong> — 非 App 进程走代理 · LSPosed 隐藏 VPN · Root 开机自启动</p>
+<p><strong>安卓增强版</strong> — 非 App 进程走代理 · 代理分身软件 · LSPosed 隐藏 VPN · Root 开机自启动</p>
 
 <p>
   <a href="https://github.com/hhhmb763-collab/FlClash-Enhanced/releases/latest"><img src="https://img.shields.io/github/v/release/hhhmb763-collab/FlClash-Enhanced?style=flat-square&label=Release&labelColor=1f2328&color=238636" alt="Latest Release" /></a>
@@ -43,6 +43,17 @@ curl -s https://ipinfo.io/json
 位置：**增强工具 → 非App进程日志**
 
 单独记录上面这个功能的开关、启动时开关状态、root 检测、路由添加/移除和脚本输出，不和核心日志混在一起。可复制全部、导出为 txt 文件、清空，方便排查问题。
+
+### 代理 ColorOS 分身软件（Root）
+
+位置：**访问控制**（分身软件与主应用分开显示，名称带「分身」）
+
+ColorOS 应用分身跑在另一个用户（999，个别机型 10），主用户的 VPN 访问控制管不到分身，分身默认不走代理。本功能需要 root：
+
+- 打开访问控制页时用 root 枚举分身软件并显示，可搜索、可勾选；没 root 授权时只显示主应用并在页面说明；
+- 白名单模式：只代理勾选的分身；黑名单模式：代理所有分身、勾选的是排除；访问控制未开启（全局）：分身全部走代理，与主应用一致；
+- 启动时按分身 uid 用 root 加策略路由进同一个 VPN（`priority 8001 iif lo uidrange <分身uid>-<分身uid>`），没 root 授权会弹窗提醒，不会静默直连；添加/移除/校验记录在「非App进程日志」；
+- 改完勾选后重启 VPN 生效（首页重启提示即可）；全局/黑名单模式先打开一次访问控制页加载分身列表，之后启动会自动代理分身。
 
 ### LSPosed 隐藏 VPN（API 102）
 

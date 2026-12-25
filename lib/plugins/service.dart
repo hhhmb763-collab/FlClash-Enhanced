@@ -293,9 +293,20 @@ class Service {
     return RootRouteResult.fromMap(res);
   }
 
-  Future<RootRouteResult> rootVpnRouteStart() async {
+  Future<RootRouteResult> rootVpnRouteStart({
+    bool nonApp = true,
+    List<int> cloneUids = const [],
+  }) async {
     final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
       'rootVpnRouteStart',
+      {'nonApp': nonApp, 'cloneUids': cloneUids},
+    );
+    return RootRouteResult.fromMap(res);
+  }
+
+  Future<RootRouteResult> rootCloneApps() async {
+    final res = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'rootCloneApps',
     );
     return RootRouteResult.fromMap(res);
   }

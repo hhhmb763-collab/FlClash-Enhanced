@@ -162,13 +162,15 @@ class VpnService : SystemVpnService(), ManagedService, RunResources {
         if (!accessControl.enable) return
         when (accessControl.mode) {
             AccessControlMode.ACCEPT_SELECTED -> {
-                (accessControl.acceptList + packageName).forEach { name ->
+                // Clone entries (999:pkg) are routed by root uid rules,
+                // never by the main user's VpnService.
+                (accessControl.acceptList.filterNot { ':' in it } + packageName).forEach { name ->
                     addApplication(name, ::addAllowedApplication)
                 }
             }
 
             AccessControlMode.REJECT_SELECTED -> {
-                (accessControl.rejectList - packageName).forEach { name ->
+                (accessControl.rejectList.filterNot { ':' in it } - packageName).forEach { name ->
                     addApplication(name, ::addDisallowedApplication)
                 }
             }

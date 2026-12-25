@@ -19,6 +19,10 @@ import java.util.concurrent.TimeUnit
  * are unchanged; this app's own uid is an app uid and is not in the
  * range, so core outbound traffic cannot loop.
  *
+ * ColorOS clone apps run as another user (999, some models 10), so
+ * the main user's VpnService access control cannot capture them.
+ * Selected clone uids get one rule each at priority 8001, same table.
+ *
  * The VPN table is discovered from the running TUN (the table whose
  * default route uses the TUN device, or Android's uidrange rule);
  * if that fails we fall back to our own table with a default route
@@ -28,13 +32,19 @@ import java.util.concurrent.TimeUnit
 object RootVpnRoute {
     private const val TAG = "RootVpnRoute"
     private const val PRIORITY = "8000"
+    private const val CLONE_PRIORITY = "8001"
     private const val UID_RANGE = "0-9999"
     private const val FALLBACK_TABLE = "2026"
     private const val VPN_IPV4 = "198.18.0.1"
     private const val VPN_IPV6 = "fdfe:dcba:9876::1"
 
-    data class Result(val ok: Boolean, val message: String) {
-        fun toMap(): Map<String, Any> = mapOf("ok" to ok, "message" to message)
+    data class Result(
+        val ok: Boolean,
+        val message: String,
+        val apps: List<Map<String, Any>> = emptyList(),
+    ) {
+        fun toMap(): Map<String, Any> =
+            mapOf("ok" to ok, "message" to message, "apps" to apps)
     }
 
     fun checkRoot(): Result {
@@ -47,8 +57,48 @@ object RootVpnRoute {
         }
     }
 
-    fun start(): Result {
-        val res = runSuScript(startScript(), timeoutSec = 30)
+    /**
+     * Lists apps installed in the ColorOS clone users (999, fallback
+     * 10) with their full uids, through root: the main user cannot
+     * see another user's packages. Our own package is excluded so a
+     * cloned copy of this app can never route the core into itself.
+     */
+    fun cloneApps(ownPackage: String): Result {
+        val script = """
+            for u in 999 10; do
+              echo "user=${'$'}u"
+              pm list packages --user ${'$'}u -U 2>/dev/null
+            done
+        """.trimIndent()
+        val res = runSuScript(script, timeoutSec = 20)
+            ?: return Result(false, "su not found or timed out")
+        if (res.first != 0 && !res.second.contains("package:")) {
+            return Result(false, "pm list failed: ${res.second.trim()}")
+        }
+        val apps = mutableListOf<Map<String, Any>>()
+        var userId = -1
+        val linePattern = Regex("""package:(\S+)\s+uid:(\d+)""")
+        for (line in res.second.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("user=")) {
+                userId = trimmed.removePrefix("user=").toIntOrNull() ?: -1
+                continue
+            }
+            val match = linePattern.find(trimmed) ?: continue
+            val pkg = match.groupValues[1]
+            val uid = match.groupValues[2].toIntOrNull() ?: continue
+            if (userId < 0 || pkg == ownPackage) continue
+            // Only real apps (appId >= 10000), not system components
+            // that happen to exist in the clone user.
+            if (uid - userId * 100000 < 10000) continue
+            if (apps.any { it["packageName"] == pkg && it["userId"] == userId }) continue
+            apps += mapOf("userId" to userId, "packageName" to pkg, "uid" to uid)
+        }
+        return Result(true, "clone apps: ${apps.size}", apps)
+    }
+
+    fun start(nonApp: Boolean = true, cloneUids: List<Int> = emptyList()): Result {
+        val res = runSuScript(startScript(nonApp, cloneUids), timeoutSec = 30)
             ?: return Result(false, "su not found or timed out")
         Log.i(TAG, "start exit=${res.first} out=${res.second}")
         if (res.first != 0) {
@@ -59,9 +109,9 @@ object RootVpnRoute {
     }
 
     /**
-     * If the app was killed without a normal stop, the kernel rule
-     * survives while the TUN is gone. Remove it then; if the VPN is
-     * still running (UI was only swiped away), keep the rule.
+     * If the app was killed without a normal stop, the kernel rules
+     * survive while the TUN is gone. Remove them then; if the VPN is
+     * still running (UI was only swiped away), keep the rules.
      */
     fun cleanupStale(): Result {
         val cleanup = cleanupScript().replace("echo cleaned", "echo stale rule removed")
@@ -70,7 +120,7 @@ object RootVpnRoute {
               echo "vpn running, keep rule"
               exit 0
             fi
-            if ip rule show 2>/dev/null | grep -q "uidrange $UID_RANGE"; then
+            if ip rule show 2>/dev/null | grep -qE "^($PRIORITY|$CLONE_PRIORITY):"; then
               $cleanup
             else
               echo "no stale rule"
@@ -148,14 +198,43 @@ object RootVpnRoute {
     // -------------------------------------------------------------- scripts
 
     private fun cleanupScript(): String = """
-        ip rule del priority $PRIORITY uidrange $UID_RANGE 2>/dev/null
-        ip -6 rule del priority $PRIORITY uidrange $UID_RANGE 2>/dev/null
+        while ip rule del priority $PRIORITY 2>/dev/null; do :; done
+        while ip rule del priority $CLONE_PRIORITY 2>/dev/null; do :; done
+        while ip -6 rule del priority $PRIORITY 2>/dev/null; do :; done
+        while ip -6 rule del priority $CLONE_PRIORITY 2>/dev/null; do :; done
         ip route flush table $FALLBACK_TABLE 2>/dev/null
         ip -6 route flush table $FALLBACK_TABLE 2>/dev/null
         echo cleaned
     """.trimIndent()
 
-    private fun startScript(): String = """
+    private fun startScript(nonApp: Boolean, cloneUids: List<Int>): String {
+        val uids = cloneUids.filter { it > 9999 }.distinct()
+        val cloneRules = uids.joinToString("\n") { uid ->
+            "ip rule add priority $CLONE_PRIORITY iif lo uidrange $uid-$uid " +
+                "lookup \"\$TABLE\" || exit 26"
+        }
+        val cloneRules6 = uids.joinToString("\n") { uid ->
+            "ip -6 rule add priority $CLONE_PRIORITY iif lo uidrange $uid-$uid " +
+                "lookup \"\$TABLE6\" 2>/dev/null || echo \"warn: ipv6 clone rule $uid failed\""
+        }
+        val nonAppRule = if (nonApp) {
+            "ip rule add priority $PRIORITY iif lo uidrange $UID_RANGE " +
+                "lookup \"\$TABLE\" || exit 23"
+        } else {
+            "echo \"non-app rule off\""
+        }
+        val nonAppRule6 = if (nonApp) {
+            "ip -6 rule add priority $PRIORITY iif lo uidrange $UID_RANGE " +
+                "lookup \"\$TABLE6\" 2>/dev/null"
+        } else {
+            "true"
+        }
+        val verifyUid = when {
+            nonApp -> "0"
+            uids.isNotEmpty() -> uids.first().toString()
+            else -> ""
+        }
+        return """
         set -u
         ${cleanupScript()}
 
@@ -203,11 +282,14 @@ object RootVpnRoute {
           echo "vpn table=${'$'}TABLE"
         fi
 
-        ip rule add priority $PRIORITY iif lo uidrange $UID_RANGE lookup "${'$'}TABLE" || exit 23
-        ip rule show | grep -E "uidrange $UID_RANGE" || exit 24
-        echo "ipv4 uidrange $UID_RANGE -> table ${'$'}TABLE via ${'$'}TUN"
-        echo "verify: ${'$'}(ip route get 8.8.8.8 uid 0 2>&1 | head -n 1)"
-        ip route get 8.8.8.8 uid 0 2>/dev/null | grep -q "dev ${'$'}TUN" || { echo "verify failed: uid 0 not routed via ${'$'}TUN"; exit 25; }
+        $nonAppRule
+        $cloneRules
+        ip rule show | grep -E "^($PRIORITY|$CLONE_PRIORITY):" || exit 24
+        echo "ipv4 nonApp=$nonApp cloneUids=${uids.joinToString(",")} -> table ${'$'}TABLE via ${'$'}TUN"
+        if [ -n "$verifyUid" ]; then
+          echo "verify uid $verifyUid: ${'$'}(ip route get 8.8.8.8 uid $verifyUid 2>&1 | head -n 1)"
+          ip route get 8.8.8.8 uid $verifyUid 2>/dev/null | grep -q "dev ${'$'}TUN" || { echo "verify failed: uid $verifyUid not routed via ${'$'}TUN"; exit 25; }
+        fi
 
         # IPv6 only when the VPN TUN really carries IPv6.
         if ip -6 -o addr show dev "${'$'}TUN" 2>/dev/null | grep -qi '$VPN_IPV6'; then
@@ -216,14 +298,16 @@ object RootVpnRoute {
             TABLE6=$FALLBACK_TABLE
             ip -6 route add default dev "${'$'}TUN" table ${'$'}TABLE6 2>/dev/null
           fi
-          if ip -6 rule add priority $PRIORITY iif lo uidrange $UID_RANGE lookup "${'$'}TABLE6" 2>/dev/null; then
-            echo "ipv6 uidrange $UID_RANGE -> table ${'$'}TABLE6 via ${'$'}TUN"
+          if $nonAppRule6; then
+            echo "ipv6 rules -> table ${'$'}TABLE6 via ${'$'}TUN"
           else
-            echo "warn: ipv6 rule failed, ipv6 non-app traffic may go direct"
+            echo "warn: ipv6 rule failed, ipv6 root-routed traffic may go direct"
           fi
+          $cloneRules6
         else
           echo "vpn ipv6 not present, ipv4 only"
         fi
         exit 0
-    """.trimIndent()
+        """.trimIndent()
+    }
 }

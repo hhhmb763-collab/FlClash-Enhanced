@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/root_vpn_route.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -22,6 +23,8 @@ class _AccessViewState extends ConsumerState<AccessView>
     with RouteSettledMixin<AccessView> {
   late List<String> _pinedList;
   bool _installedAppsPermissionGranted = true;
+  List<CloneApp> _cloneApps = RootVpnRoute.cloneCache;
+  bool _cloneLoadFailed = false;
   late bool _loaded = ref.read(packagesProvider).isNotEmpty;
 
   @override
@@ -54,12 +57,25 @@ class _AccessViewState extends ConsumerState<AccessView>
   Future<void> _loadPackages() async {
     final action = ref.read(systemActionProvider.notifier);
     await action.getPackages();
+    await _loadCloneApps();
     final granted = await action.isInstalledAppsPermissionGranted();
     if (!mounted || granted == _installedAppsPermissionGranted) {
       return;
     }
     setState(() {
       _installedAppsPermissionGranted = granted;
+    });
+  }
+
+  /// ColorOS clone apps (user 999/10) need root to enumerate; on
+  /// failure the page keeps showing main-user apps and says why.
+  Future<void> _loadCloneApps() async {
+    if (!system.isAndroid) return;
+    final apps = await RootVpnRoute.loadCloneApps();
+    if (!mounted) return;
+    setState(() {
+      _cloneLoadFailed = apps == null;
+      if (apps != null) _cloneApps = apps;
     });
   }
 
@@ -141,13 +157,15 @@ class _AccessViewState extends ConsumerState<AccessView>
     }
     final china = chinaPackageNames.toSet();
     _update((state) {
-      final visible = packages
-          .whereVisible(
-            isFilterSystemApp: state.isFilterSystemApp,
-            isFilterNonInternetApp: state.isFilterNonInternetApp,
-          )
-          .map((item) => item.packageName)
-          .toSet();
+      final visible = {
+        ...packages
+            .whereVisible(
+              isFilterSystemApp: state.isFilterSystemApp,
+              isFilterNonInternetApp: state.isFilterNonInternetApp,
+            )
+            .map((item) => item.packageName),
+        for (final clone in _cloneApps) clone.entry,
+      };
       List<String> withVisible(List<String> list, bool Function(String) test) {
         final hidden = list.where((item) => !visible.contains(item));
         return [...hidden, ...visible.where(test)];
@@ -156,9 +174,12 @@ class _AccessViewState extends ConsumerState<AccessView>
       return state.copyWith(
         acceptList: withVisible(
           state.acceptList,
-          (item) => !china.contains(item),
+          (item) => !china.contains(CloneApp.basePackage(item)),
         ),
-        rejectList: withVisible(state.rejectList, china.contains),
+        rejectList: withVisible(
+          state.rejectList,
+          (item) => china.contains(CloneApp.basePackage(item)),
+        ),
       );
     });
   }
@@ -371,7 +392,21 @@ class _AccessViewState extends ConsumerState<AccessView>
     final accessControl = ref.watch(
       accessControlStateProvider.select(_withoutLists),
     );
-    final viewPackages = packages
+    final labels = {
+      for (final package in packages) package.packageName: package.label,
+    };
+    final allPackages = [
+      ...packages,
+      for (final clone in _cloneApps)
+        Package(
+          packageName: clone.entry,
+          label: '${labels[clone.packageName] ?? clone.packageName}（分身）',
+          system: false,
+          internet: true,
+          lastUpdateTime: 0,
+        ),
+    ];
+    final viewPackages = allPackages
         .getViewList(
           pinedList: _pinedList,
           sortType: accessControl.sort,
@@ -438,8 +473,9 @@ class _AccessViewState extends ConsumerState<AccessView>
                 bar: _AccessStatus(
                   accessControl: accessControl,
                   installedPackageNames: {
-                    for (final package in packages) package.packageName,
+                    for (final package in allPackages) package.packageName,
                   },
+                  cloneLoadFailed: _cloneLoadFailed,
                   onAuthorize: _installedAppsPermissionGranted
                       ? null
                       : _handleGrantInstalledAppsPermission,
@@ -463,7 +499,7 @@ class _AccessViewState extends ConsumerState<AccessView>
 AccessControlProps _withoutLists(AccessControlProps state) =>
     state.copyWith(acceptList: const [], rejectList: const []);
 
-final _packageNamePattern = RegExp(r'^[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$');
+final _packageNamePattern = RegExp(r'^((999|10):)?[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$');
 
 List<String> _parsePackageNames(String text) => text
     .split('\n')
@@ -547,10 +583,12 @@ class _AccessStatus extends ConsumerWidget {
     required this.installedPackageNames,
     required this.onAuthorize,
     required this.onEnable,
+    this.cloneLoadFailed = false,
   });
 
   final AccessControlProps accessControl;
   final Set<String> installedPackageNames;
+  final bool cloneLoadFailed;
   final VoidCallback? onAuthorize;
   final VoidCallback onEnable;
 
@@ -566,6 +604,7 @@ class _AccessStatus extends ConsumerWidget {
     final colorScheme = context.colorScheme;
     final enabled = accessControl.enable;
     final authorizes = enabled && onAuthorize != null;
+    final cloneNote = cloneLoadFailed ? '分身软件需 root 授权后显示；' : '';
     final description = authorizes
         ? appLocalizations.installedAppsPermissionRequired
         : enabled
@@ -593,7 +632,7 @@ class _AccessStatus extends ConsumerWidget {
           ),
           Expanded(
             child: Text(
-              description,
+              '$cloneNote$description',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyle.footnote
@@ -639,15 +678,21 @@ class PackageListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isClone = CloneApp.isEntry(package.packageName);
     return ListItem.checkbox(
-      leading: PackageIcon(packageName: package.packageName, size: 48),
+      leading: PackageIcon(
+        packageName: CloneApp.basePackage(package.packageName),
+        size: 48,
+      ),
       title: Text(
         package.label,
         style: const TextStyle(overflow: TextOverflow.ellipsis),
         maxLines: 1,
       ),
       subtitle: Text(
-        package.packageName,
+        isClone
+            ? '${CloneApp.basePackage(package.packageName)} · 分身用户 ${package.packageName.split(':').first}'
+            : package.packageName,
         style: const TextStyle(overflow: TextOverflow.ellipsis),
         maxLines: 1,
       ),

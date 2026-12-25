@@ -265,12 +265,15 @@ class SetupAction extends _$SetupAction
     }
     if (running) {
       final enabled = await RootVpnRoute.enabled;
-      RootVpnRoute.log('点击启动，非App进程开关=${enabled ? '开' : '关'}');
-      if (enabled) {
+      final plan = _clonePlan(RootVpnRoute.cloneCache);
+      RootVpnRoute.log(
+        '点击启动，非App进程开关=${enabled ? '开' : '关'}，分身: ${plan.reason}',
+      );
+      if (enabled || plan.needsRoot) {
         final root = await RootVpnRoute.checkRoot();
         if (!root.ok) {
           await dialogs.showMessage(
-            title: '非App进程走代理需要 root',
+            title: enabled ? '非App进程走代理需要 root' : '代理分身软件需要 root',
             message: const TextSpan(
               text:
                   '未检测到 root 授权，已取消启动。请在 KernelSU / Magisk 的超级用户列表中给 FlClash Enhanced 授权 root 后重试。',
@@ -290,31 +293,72 @@ class SetupAction extends _$SetupAction
     return result;
   }
 
+  /// Clone routing plan for the saved access-control state.
+  CloneRoutePlan _clonePlan(List<CloneApp> clones) {
+    final access = ref.read(vpnSettingProvider).accessControlProps;
+    return RootVpnRoute.clonePlan(
+      accessEnabled: access.enable,
+      acceptMode: access.mode == AccessControlMode.acceptSelected,
+      acceptList: access.acceptList,
+      rejectList: access.rejectList,
+      clones: clones,
+    );
+  }
+
   /// FlClash Enhanced: after the original VPN is up, route non-app
-  /// uids into it too. On failure stop the VPN so non-app processes
-  /// do not silently go direct.
-  Future<bool> _rootRouteAfterStart({bool external = false}) async {
-    if (!await RootVpnRoute.enabled) return true;
+  /// uids and the planned clone uids into it too. On failure stop
+  /// the VPN so they do not silently go direct (unless [fatal] is
+  /// false, for re-applying after a VPN restart).
+  Future<bool> _rootRouteAfterStart({
+    bool external = false,
+    bool fatal = true,
+  }) async {
+    final nonApp = await RootVpnRoute.enabled;
+    var plan = _clonePlan(RootVpnRoute.cloneCache);
+    if (!nonApp && !plan.needsRoot) return true;
     if (external) {
-      RootVpnRoute.log('外部启动（磁贴/开机/快捷方式），非App进程开关=开');
+      RootVpnRoute.log(
+        '外部启动（磁贴/开机/快捷方式），非App进程开关=${nonApp ? '开' : '关'}，'
+        '分身: ${plan.reason}',
+      );
       final root = await RootVpnRoute.checkRoot();
       if (!root.ok) {
         dialogs.showBanner(
-          '非App进程走代理未生效：没有 root 授权，请在 KernelSU / Magisk 给 FlClash Enhanced 授权',
+          '非App/分身代理未生效：没有 root 授权，请在 KernelSU / Magisk 给 FlClash Enhanced 授权',
           level: BannerLevel.error,
         );
         return false;
       }
     }
-    final res = await RootVpnRoute.startRoute();
+    // Refresh the clone list so uid changes and newly cloned apps
+    // are picked up; fall back to the cache if enumeration fails.
+    final fresh = await RootVpnRoute.loadCloneApps();
+    if (fresh != null) plan = _clonePlan(fresh);
+    RootVpnRoute.log('分身路由计划: ${plan.reason}，uid=${plan.uids}');
+    if (!nonApp && plan.uids.isEmpty) {
+      // Planned clones are gone (uncloned since); clear old rules.
+      if (RootVpnRoute.routesApplied) await RootVpnRoute.stopRoute();
+      return true;
+    }
+    final res = await RootVpnRoute.startRoute(
+      nonApp: nonApp,
+      cloneUids: plan.uids,
+    );
     if (res.ok) return true;
+    if (!fatal) {
+      dialogs.showBanner(
+        '非App/分身路由重加失败，请看非App进程日志',
+        level: BannerLevel.error,
+      );
+      return false;
+    }
     await RootVpnRoute.stopRoute();
     await _run(RunRequest(phase: DispatchPhase.stop));
     await dialogs.showMessage(
-      title: '非App进程路由失败',
+      title: '非App/分身路由失败',
       message: TextSpan(
         text:
-            '${res.message}\n\nVPN 已停止，避免只有 App 走代理、非 App 进程直连。请确认已在 KernelSU / Magisk 给本 App 授权 root 后重试。',
+            '${res.message}\n\nVPN 已停止，避免只有主应用走代理、非App/分身直连。请确认已在 KernelSU / Magisk 给本 App 授权 root 后重试。',
       ),
     );
     return false;
@@ -457,7 +501,7 @@ class SetupAction extends _$SetupAction
   }
 
   Future<bool> _stop(RunRequest request) async {
-    if (await RootVpnRoute.enabled) {
+    if (await RootVpnRoute.enabled || RootVpnRoute.routesApplied) {
       await RootVpnRoute.stopRoute();
     }
     (Object, StackTrace)? unanswered;
@@ -550,7 +594,19 @@ class SetupAction extends _$SetupAction
       run.phase = restart;
       return task == null;
     });
-    if (send) await android.send(run);
+    if (send) {
+      await android.send(run);
+      // The TUN is rebuilt; re-apply root rules so a changed clone
+      // selection takes effect with the restart the user just tapped.
+      if (RootVpnRoute.routesApplied) {
+        unawaited(
+          Future<void>.delayed(
+            const Duration(seconds: 2),
+            () => _rootRouteAfterStart(external: true, fatal: false),
+          ),
+        );
+      }
+    }
   }
 
   void _rollbackRunning(RunRequest request) {

@@ -176,7 +176,7 @@ jobs:
         shell: bash
         run: |
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings lib/plugins/root_vpn_route.dart lib/plugins/service.dart lib/views/enhanced_tools.dart lib/views/tools.dart lib/views/config/general.dart lib/providers/actions/setup.dart lib/bootstrap.dart
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib/plugins/root_vpn_route.dart lib/plugins/service.dart lib/views/enhanced_tools.dart lib/views/access.dart lib/views/tools.dart lib/views/config/general.dart lib/providers/actions/setup.dart lib/bootstrap.dart
 
       - name: Build Android arm64 release
         shell: bash

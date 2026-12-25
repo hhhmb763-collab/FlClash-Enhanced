@@ -24,9 +24,13 @@ class RootVpnRoute {
 
   static const _enabledKey = 'root_non_app_vpn_route_enabled';
   static const _logsKey = 'root_non_app_vpn_route_logs';
+  static const _cloneCacheKey = 'root_clone_apps_cache';
+  static const _routesAppliedKey = 'root_vpn_routes_applied';
   static const _maxLogs = 300;
 
   static bool _enabled = false;
+  static bool _routesApplied = false;
+  static List<CloneApp> _cloneCache = const [];
   static final List<String> _logs = [];
   static bool _logsLoaded = false;
 
@@ -45,6 +49,11 @@ class RootVpnRoute {
     await RootAutoLaunch.load();
     final prefs = await SharedPreferences.getInstance();
     _enabled = prefs.getBool(_enabledKey) ?? false;
+    _routesApplied = prefs.getBool(_routesAppliedKey) ?? false;
+    _cloneCache = [
+      for (final line in prefs.getStringList(_cloneCacheKey) ?? const <String>[])
+        ?CloneApp.parseCache(line),
+    ];
     if (!_logsLoaded) {
       _logsLoaded = true;
       _logs
@@ -110,36 +119,131 @@ class RootVpnRoute {
     return result;
   }
 
-  /// Adds the root routing rule into the running VPN TUN.
-  static Future<RootRouteResult> startRoute() async {
-    log('VPN 已启动，添加非App进程路由规则…');
-    final res = await service?.rootVpnRouteStart();
+  // ---------------------------------------------------------- clone apps
+
+  /// Clone apps seen on the last root enumeration (access page or a
+  /// start that needed them). Cached so a global/blacklist start knows
+  /// clones exist without probing root on every start.
+  static List<CloneApp> get cloneCache => _cloneCache;
+
+  static bool get routesApplied => _routesApplied;
+
+  /// Enumerates ColorOS clone-user apps (user 999, some models 10)
+  /// through root. Returns null when root is unavailable; the caller
+  /// degrades to main-user apps only and says so.
+  static Future<List<CloneApp>?> loadCloneApps() async {
+    if (!system.isAndroid) return const [];
+    final res = await service?.rootCloneApps();
+    if (res == null || !res.ok) {
+      log('分身应用枚举失败（需要 root）: ${res?.message ?? 'unavailable'}');
+      return null;
+    }
+    final apps = res.apps;
+    _cloneCache = apps;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_cloneCacheKey, [
+      for (final app in apps) app.cacheLine,
+    ]);
+    log(
+      '分身应用枚举: ${apps.length} 个'
+      '${apps.isEmpty ? '' : ' (${apps.map((a) => a.entry).join(', ')})'}',
+    );
+    return apps;
+  }
+
+  /// Which clone uids to route for the current access-control state.
+  /// [needsRoot] is true when clone routing is in play at all, so the
+  /// caller can demand root instead of silently leaving clones direct.
+  static CloneRoutePlan clonePlan({
+    required bool accessEnabled,
+    required bool acceptMode,
+    required List<String> acceptList,
+    required List<String> rejectList,
+    required List<CloneApp> clones,
+  }) {
+    final selected = (acceptMode ? acceptList : rejectList)
+        .where(CloneApp.isEntry)
+        .toSet();
+    if (!accessEnabled) {
+      // Global proxy for the main user means clones too.
+      return CloneRoutePlan(
+        needsRoot: clones.isNotEmpty,
+        uids: [for (final app in clones) app.uid],
+        reason: '访问控制未开启，分身全部走代理',
+      );
+    }
+    if (acceptMode) {
+      final uids = [
+        for (final app in clones)
+          if (selected.contains(app.entry)) app.uid,
+      ];
+      return CloneRoutePlan(
+        needsRoot: selected.isNotEmpty,
+        uids: uids,
+        reason: '白名单勾选分身 ${selected.length} 个',
+      );
+    }
+    final uids = [
+      for (final app in clones)
+        if (!selected.contains(app.entry)) app.uid,
+    ];
+    return CloneRoutePlan(
+      needsRoot: clones.isNotEmpty || selected.isNotEmpty,
+      uids: uids,
+      reason: '黑名单排除分身 ${selected.length} 个，其余分身走代理',
+    );
+  }
+
+  /// Adds the root routing rules into the running VPN TUN: the
+  /// non-app uidrange when [nonApp] is on, plus one rule per clone
+  /// uid in [cloneUids]. One script so cleanup cannot wipe the other.
+  static Future<RootRouteResult> startRoute({
+    bool nonApp = true,
+    List<int> cloneUids = const [],
+  }) async {
+    log(
+      'VPN 已启动，添加 root 路由规则（非App=${nonApp ? '开' : '关'}，'
+      '分身 uid ${cloneUids.length} 个）…',
+    );
+    final res = await service?.rootVpnRouteStart(
+      nonApp: nonApp,
+      cloneUids: cloneUids,
+    );
     final result =
         res ??
         const RootRouteResult(ok: false, message: 'root route unavailable');
     log('添加路由${result.ok ? '成功' : '失败'}:\n${result.message}');
+    if (result.ok) await _setRoutesApplied(true);
     return result;
   }
 
+  static Future<void> _setRoutesApplied(bool value) async {
+    _routesApplied = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_routesAppliedKey, value);
+  }
+
   /// On app open: if the app was killed without a normal stop, the
-  /// kernel rule outlives the TUN. Remove that stale rule; keep it
-  /// while the VPN is still running.
+  /// kernel rules outlive the TUN. Remove those stale rules; keep
+  /// them while the VPN is still running.
   static Future<void> cleanupStaleRoute() async {
-    if (!enabledCached) return;
+    if (!enabledCached && !_routesApplied) return;
     final res = await service?.rootVpnRouteCleanupStale();
     if (res != null && res.message.contains('stale rule removed')) {
-      log('检测到非正常停止残留规则，已自动清理');
+      log('检测到非正常停止残留规则（含分身规则），已自动清理');
+      await _setRoutesApplied(false);
     }
   }
 
-  /// Removes the root routing rule.
+  /// Removes the root routing rules (non-app and clone).
   static Future<RootRouteResult> stopRoute() async {
-    log('移除非App进程路由规则…');
+    log('移除 root 路由规则（非App+分身）…');
     final res = await service?.rootVpnRouteStop();
     final result =
         res ??
         const RootRouteResult(ok: false, message: 'root route unavailable');
     log('移除路由${result.ok ? '成功' : '失败'}: ${result.message}');
+    if (result.ok) await _setRoutesApplied(false);
     return result;
   }
 }
@@ -147,8 +251,13 @@ class RootVpnRoute {
 class RootRouteResult {
   final bool ok;
   final String message;
+  final List<CloneApp> apps;
 
-  const RootRouteResult({required this.ok, required this.message});
+  const RootRouteResult({
+    required this.ok,
+    required this.message,
+    this.apps = const [],
+  });
 
   factory RootRouteResult.fromMap(Map<dynamic, dynamic>? map) {
     if (map == null) {
@@ -157,8 +266,74 @@ class RootRouteResult {
     return RootRouteResult(
       ok: map['ok'] == true,
       message: map['message']?.toString() ?? '',
+      apps: [
+        for (final raw in (map['apps'] as List<dynamic>? ?? const []))
+          if (raw is Map<dynamic, dynamic>) ?CloneApp.fromMap(raw),
+      ],
     );
   }
+}
+
+/// One app installed in a ColorOS clone user (999, some models 10).
+/// Access-control lists store it as `999:com.example.app` so it never
+/// collides with the main-user entry of the same package.
+class CloneApp {
+  final int userId;
+  final String packageName;
+  final int uid;
+
+  const CloneApp({
+    required this.userId,
+    required this.packageName,
+    required this.uid,
+  });
+
+  String get entry => '$userId:$packageName';
+
+  String get cacheLine => '$userId:$packageName:$uid';
+
+  static final _entryPattern = RegExp(r'^(999|10):([a-zA-Z]\w*(\.[a-zA-Z]\w*)+)$');
+
+  static bool isEntry(String value) => _entryPattern.hasMatch(value);
+
+  static String basePackage(String entry) =>
+      isEntry(entry) ? entry.split(':').last : entry;
+
+  static CloneApp? fromMap(Map<dynamic, dynamic> map) {
+    final userId = (map['userId'] as num?)?.toInt();
+    final uid = (map['uid'] as num?)?.toInt();
+    final packageName = map['packageName']?.toString() ?? '';
+    if (userId == null || uid == null || packageName.isEmpty) return null;
+    return CloneApp(userId: userId, packageName: packageName, uid: uid);
+  }
+
+  static CloneApp? parseCache(String line) {
+    final parts = line.split(':');
+    if (parts.length != 3) return null;
+    final userId = int.tryParse(parts[0]);
+    final uid = int.tryParse(parts[2]);
+    if (userId == null || uid == null || parts[1].isEmpty) return null;
+    return CloneApp(userId: userId, packageName: parts[1], uid: uid);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CloneApp && other.entry == entry && other.uid == uid;
+
+  @override
+  int get hashCode => Object.hash(entry, uid);
+}
+
+class CloneRoutePlan {
+  final bool needsRoot;
+  final List<int> uids;
+  final String reason;
+
+  const CloneRoutePlan({
+    required this.needsRoot,
+    required this.uids,
+    required this.reason,
+  });
 }
 
 /// Root boot autostart (Android only, FlClash Enhanced).
@@ -185,6 +360,11 @@ class RootAutoLaunch {
     if (!system.isAndroid) return;
     final prefs = await SharedPreferences.getInstance();
     _enabled = prefs.getBool(_enabledKey) ?? false;
+    _routesApplied = prefs.getBool(_routesAppliedKey) ?? false;
+    _cloneCache = [
+      for (final line in prefs.getStringList(_cloneCacheKey) ?? const <String>[])
+        ?CloneApp.parseCache(line),
+    ];
   }
 
   /// Installs/removes the service.d script. Returns the result;
