@@ -12,7 +12,7 @@
 
 </div>
 
-基于 [concord-net/FlClash](https://github.com/concord-net/FlClash) 的安卓增强版。**当前版本 v0.0.9，基于上游 v0.9.7**（已适配上游版本记录在 [`.github/upstream-version.txt`](.github/upstream-version.txt)）。只构建**安卓 arm64 发布版 APK**，版本号从 0.0.1 开始、每次更新补丁号 +0.0.1，APK 文件名带版本号（如 `FlClash-0.0.9-android-arm64.apk`），应用内更新检测指向本仓库。每 6 小时自动监控上游，上游发布新版（含 pre 版本）后自动适配、云端构建并发布新版，无需人工提醒。
+基于 [concord-net/FlClash](https://github.com/concord-net/FlClash) 的安卓增强版。**当前版本 v0.0.10，基于上游 v0.9.8-pre.1+2**（已适配上游版本记录在 [`.github/upstream-version.txt`](.github/upstream-version.txt)）。只构建**安卓 arm64 发布版 APK**，版本号从 0.0.1 开始、每次更新补丁号 +0.0.1，APK 文件名带版本号（如 `FlClash-0.0.10-android-arm64.apk`），应用内更新检测指向本仓库。每 6 小时自动监控上游，上游发布新版（含 pre 版本）后自动适配、云端构建并发布新版，无需人工提醒。
 
 与上游的其它差异：首次安装的免责声明拦截界面已删除（首次启动直进主界面，工具页免责声明入口保留）；增强工具的两个设置带图标。
 

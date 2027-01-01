@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/common/launch.dart';
 import 'package:fl_clash/plugins/root_vpn_route.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -224,7 +223,6 @@ class _RootAutoLaunchItemState extends ConsumerState<RootAutoLaunchItem> {
       ref
           .read(appSettingProvider.notifier)
           .update((state) => state.copyWith(autoLaunch: false));
-      unawaited(autoLaunch?.updateStatus(false));
     }
   }
 

@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:fl_clash/common/system.dart';
-import 'package:fl_clash/plugins/service.dart';
+import 'package:fl_clash/host/service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -274,6 +274,16 @@ class RootVpnRoute {
       );
     }
     return clones.any((app) => !rejectList.contains(app.packageName));
+  }
+
+  /// The VPN options are made by the host now, so the clone HTTP
+  /// proxy skip is handed to the Android VpnService through
+  /// SharedPreferences (read natively when the tunnel is built).
+  static Future<void> setCloneProxySkip(bool skipped) async {
+    if (!system.isAndroid) return;
+    logCloneProxySkipped(skipped);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('clone_proxy_skip', skipped);
   }
 
   static void logCloneProxySkipped(bool skipped) {

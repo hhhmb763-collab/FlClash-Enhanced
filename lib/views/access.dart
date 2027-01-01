@@ -25,11 +25,17 @@ class _AccessViewState extends ConsumerState<AccessView>
   bool _installedAppsPermissionGranted = true;
   List<CloneApp> _cloneApps = RootVpnRoute.cloneCache;
   bool _cloneLoadFailed = false;
-  late bool _loaded = ref.read(packagesProvider).isNotEmpty;
+  bool _loadFailed = false;
+  late final bool _showedKept;
+  late bool _loaded;
 
   @override
   void initState() {
     super.initState();
+    _loaded = _showedKept = ref.read(packagesProvider).isNotEmpty;
+    if (!_loaded) {
+      unawaited(_loadFirstPackages());
+    }
     _pinedList = ref.read(accessControlStateProvider).currentList;
     ref.listenManual(
       accessControlStateProvider.select((state) => state.mode),
@@ -38,19 +44,35 @@ class _AccessViewState extends ConsumerState<AccessView>
   }
 
   @override
-  void didSettleRoute() => unawaited(_loadOnArrival());
+  void didSettleRoute() {
+    if (_showedKept) {
+      unawaited(_reloadOnArrival());
+    }
+  }
 
-  Future<void> _loadOnArrival() async {
-    await whenNothingAnimates(besides: _loaded ? 0 : 1);
+  Future<void> _reloadOnArrival() async {
+    await whenNothingAnimates();
     if (mounted) {
       await _loadFirstPackages();
     }
   }
 
   Future<void> _loadFirstPackages() async {
-    await _loadPackages().catchError((Object _) {});
-    if (mounted && !_loaded) {
-      setState(() => _loaded = true);
+    var failed = false;
+    try {
+      await _loadPackages();
+    } catch (error) {
+      failed = true;
+      commonPrint.log(
+        'The installed apps were not read: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
+    }
+    if (mounted) {
+      setState(() {
+        _loaded = true;
+        _loadFailed = failed;
+      });
     }
   }
 
@@ -224,12 +246,8 @@ class _AccessViewState extends ConsumerState<AccessView>
   }
 
   Future<void> _exportToClipboard() async {
-    await globalState.safeRun(() {
-      final currentList = ref.read(
-        accessControlStateProvider.select((state) => state.currentList),
-      );
-      Clipboard.setData(ClipboardData(text: currentList.join('\n')));
-    });
+    final list = ref.read(accessControlStateProvider).currentList;
+    await globalState.safeRun(() => dialogs.copy(list.join('\n')));
   }
 
   Future<void> _importFormClipboard() async {
@@ -333,11 +351,12 @@ class _AccessViewState extends ConsumerState<AccessView>
             label: appLocalizations.clipboardExport,
             onPressed: _exportToClipboard,
           ),
-          PopupMenuItem(
-            glyph: AppGlyphs.paste,
-            label: appLocalizations.clipboardImport,
-            onPressed: _importFormClipboard,
-          ),
+          if (PasteScope.canPasteOf(context))
+            PopupMenuItem(
+              glyph: AppGlyphs.paste,
+              label: appLocalizations.clipboardImport,
+              onPressed: _importFormClipboard,
+            ),
         ],
       ),
     ];
@@ -348,14 +367,25 @@ class _AccessViewState extends ConsumerState<AccessView>
     required Map<String, int> indices,
     required bool isSearching,
   }) {
+    final appLocalizations = context.appLocalizations;
     return NullStatusSwitcher(
       isLoading: !_loaded,
       isEmpty: packages.isEmpty,
       isSearching: isSearching,
-      nullStatus: NullStatus(
-        label: context.appLocalizations.noData,
-        illustration: NullStatusIllustration.apps,
-      ),
+      nullStatus: _loadFailed && ref.watch(packagesProvider).isEmpty
+          ? NullStatus(
+              label: appLocalizations.readFailed,
+              illustration: NullStatusIllustration.error,
+              action: TonalButton(
+                size: TonalButtonSize.bar,
+                label: appLocalizations.retry,
+                onPressed: _loadFirstPackages,
+              ),
+            )
+          : NullStatus(
+              label: appLocalizations.noData,
+              illustration: NullStatusIllustration.apps,
+            ),
       child: _PackageList(
         packages: packages,
         indices: indices,
@@ -368,7 +398,6 @@ class _AccessViewState extends ConsumerState<AccessView>
     final appLocalizations = context.appLocalizations;
     return NullStatus(
       label: appLocalizations.installedAppsPermissionRequired,
-      description: appLocalizations.installedAppsPermissionDesc,
       illustration: NullStatusIllustration.permission,
       action: TonalButton(
         size: TonalButtonSize.bar,
@@ -556,7 +585,11 @@ class _PackageListState extends ConsumerState<_PackageList>
         ),
         scrollCacheExtent: arrivalCacheExtent,
         itemCount: packages.length,
-        itemExtent: 72,
+        estimatedItemExtent: estimatedListRowExtentOf(
+          context,
+          verticalPadding: PackageListItem._verticalPadding,
+          leadingHeight: PackageListItem._iconSize,
+        ),
         findChildIndexCallback: (key) =>
             key is ValueKey<String> ? indices[key.value] : null,
         itemBuilder: (_, index) {
@@ -665,6 +698,9 @@ class _AccessStatus extends ConsumerWidget {
 }
 
 class PackageListItem extends StatelessWidget {
+  static const _iconSize = 48.0;
+  static const _verticalPadding = 12.0;
+
   final Package package;
   final bool value;
   final void Function(bool?) onChanged;
@@ -680,9 +716,10 @@ class PackageListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final isClone = CloneApp.isEntry(package.packageName);
     return ListItem.checkbox(
+      minVerticalPadding: _verticalPadding,
       leading: PackageIcon(
         packageName: CloneApp.basePackage(package.packageName),
-        size: 48,
+        size: _iconSize,
       ),
       title: Text(
         package.label,

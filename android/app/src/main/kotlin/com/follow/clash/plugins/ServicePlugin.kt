@@ -3,11 +3,9 @@ package com.follow.clash.plugins
 import com.follow.clash.ServiceState
 import com.follow.clash.common.GlobalState
 import com.follow.clash.core.Core
-import com.follow.clash.core.NativeCore
 import android.content.Context
 import com.follow.clash.rootroute.RootAutoLaunch
 import com.follow.clash.rootroute.RootVpnRoute
-import com.follow.clash.service.NetworkObserver
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -23,9 +21,6 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var scope: CoroutineScope
     private lateinit var appContext: Context
 
-    @Volatile
-    private var dartSession = 0L
-
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -34,21 +29,17 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             runCatching { Core.load() }
                 .onFailure { error -> GlobalState.log("Unable to load the Core: $error") }
         }
-        serviceChannel =
-            ServiceChannel(binding.binaryMessenger, ServiceState.machine, scope, onPluginCall = this)
-        serviceChannel.reportUsageKept()
+        serviceChannel = ServiceChannel(binding.binaryMessenger, onPluginCall = this)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         serviceChannel.detach()
         scope.cancel()
-        closeDartSession()
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "init" -> initialize(result)
-            "session" -> attachSession(call, result)
             "rootCheck" -> runRoot(result) { RootVpnRoute.checkRoot() }
             "rootVpnRouteStart" -> runRoot(result) {
                 RootVpnRoute.start(
@@ -92,22 +83,10 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private fun initialize(result: MethodChannel.Result) {
-        NetworkObserver.start()
         scope.launch {
-            runCatching { Core.load() }
+            runCatching(ServiceState::connect)
                 .onSuccess { result.success("") }
                 .onFailure { error -> result.success(error.message.orEmpty()) }
         }
-    }
-
-    private fun attachSession(call: MethodCall, result: MethodChannel.Result) {
-        dartSession = (call.arguments as? Number)?.toLong() ?: 0L
-        result.success(null)
-    }
-
-    private fun closeDartSession() {
-        val session = dartSession
-        dartSession = 0L
-        if (session != 0L) NativeCore.close(session)
     }
 }

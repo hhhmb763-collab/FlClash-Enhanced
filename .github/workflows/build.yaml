@@ -13,9 +13,6 @@ env:
   GRADLE_OPTS: -Dorg.gradle.vfs.watch=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   FLUTTER_VERSION: '3.50.3'
-  GO_VERSION: '1.27.3'
-  CA_BUNDLE: cacert-2026-09-25.pem
-  CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
 
 jobs:
   build:
@@ -31,7 +28,7 @@ jobs:
           fetch-depth: 1
 
       # Tool/download caches: next builds reuse these instead of
-      # re-downloading NDK, Rust, pub/Gradle/Go deps and rule assets.
+      # re-downloading NDK, Rust, pub/Gradle deps and rule assets.
       - name: Cache Android NDK
         id: cache-ndk
         uses: actions/cache/restore@v4
@@ -44,7 +41,8 @@ jobs:
         with:
           workspaces: |
             concord
-            plugins/native/rust
+            plugins/bridge/rust
+            services/host
             android/core/jni
           cache-directories: .dart_tool/hooks_runner
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -68,15 +66,6 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/*.toml') }}
           restore-keys: |
             gradle-${{ runner.os }}-
-
-      - name: Cache Go build cache
-        id: cache-go
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/go-build
-          key: go-build-${{ runner.os }}-${{ hashFiles('concord/crates/tsnet/go/go.sum') }}
-          restore-keys: |
-            go-build-${{ runner.os }}-
 
 
       - name: Setup Rust (Android arm64)
@@ -146,13 +135,6 @@ jobs:
           echo "ANDROID_NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
-      - name: Setup Golang
-        uses: actions/setup-go@v6
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-          cache-dependency-path: concord/crates/tsnet/go/go.sum
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -167,16 +149,13 @@ jobs:
 
       - name: Fetch CA certificates
         shell: bash
-        run: |
-          bundle=concord/assets/ca-certificates.crt
-          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
-          echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
+        run: bash concord/tool/fetch_ca_bundle.sh
 
       - name: Analyze
         shell: bash
         run: |
           flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings lib/plugins/root_vpn_route.dart lib/plugins/service.dart lib/views/enhanced_tools.dart lib/views/access.dart lib/views/tools.dart lib/views/config/general.dart lib/providers/actions/setup.dart lib/bootstrap.dart lib/models/common.dart lib/models/core.dart lib/models/connection_query.dart lib/features/connection/tracker_texts.dart lib/features/connection/tracker_app_well.dart lib/features/connection/tracker_info_detail.dart lib/features/connection/tracker_selection.dart lib/features/connection/related_connections.dart lib/features/connection/connection_filters.dart lib/features/connection/http_requests.dart lib/views/connection/requests.dart lib/views/dashboard/widgets/connections_table.dart lib/views/enhanced_tools.dart
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib/plugins/root_vpn_route.dart lib/host/service.dart lib/views/enhanced_tools.dart lib/views/access.dart lib/views/tools.dart lib/views/config/general.dart lib/providers/actions/setup.dart lib/bootstrap.dart lib/models/common.dart lib/models/core.dart lib/models/connection_query.dart lib/features/connection/tracker_texts.dart lib/features/connection/tracker_app_well.dart lib/features/connection/tracker_info_detail.dart lib/features/connection/tracker_selection.dart lib/features/connection/related_connections.dart lib/features/connection/connection_filters.dart lib/features/connection/http_requests.dart lib/views/connection/requests.dart lib/views/dashboard/widgets/connections_table.dart lib/views/enhanced_tools.dart
 
       - name: Build Android arm64 release
         shell: bash
@@ -220,13 +199,6 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
           key: ${{ steps.cache-gradle.outputs.cache-primary-key }}
-
-      - name: Save Go build cache
-        if: github.ref == 'refs/heads/main' && steps.cache-go.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/go-build
-          key: ${{ steps.cache-go.outputs.cache-primary-key }}
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
